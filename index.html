@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SpriteMaster | Plist & Sprite Sheet Viewer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Outfit', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            primary: '#8b5cf6',
+            'primary-light': '#a78bfa',
+            secondary: '#ec4899',
+            accent: '#06b6d4',
+            background: '#0f172a',
+            surface: '#1e293b',
+            'surface-light': '#334155',
+            border: '#334155',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Base styles */
+    body {
+      background-color: #0f172a;
+      color: #e2e8f0;
+      font-family: 'Outfit', sans-serif;
+      margin: 0;
+      overflow: hidden;
+      height: 100vh;
+    }
+
+    /* Components using standard CSS */
+    .glass {
+      background: rgba(30, 41, 59, 0.7);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .btn-primary {
+      background-color: #8b5cf6;
+      color: white;
+      padding: 0.5rem 1rem;
+      border-radius: 0.5rem;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      border: none;
+      cursor: pointer;
+      font-weight: 500;
+      font-family: inherit;
+    }
+
+    .btn-primary:hover {
+      background-color: #7c3aed;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(139, 92, 246, 0.3);
+    }
+
+    .btn-primary:disabled {
+      background-color: #475569;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+      opacity: 0.5;
+    }
+
+    .btn-secondary {
+      background-color: #1e293b;
+      color: #e2e8f0;
+      padding: 0.5rem 1rem;
+      border-radius: 0.5rem;
+      border: 1px solid #334155;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .btn-secondary:hover {
+      border-color: #8b5cf6;
+      background-color: #334155;
+    }
+
+    .card {
+      background-color: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 0.75rem;
+      overflow: hidden;
+    }
+
+    .frame-item {
+      padding: 0.5rem 0.75rem;
+      border-radius: 0.5rem;
+      cursor: pointer;
+      transition: all 0.15s;
+      border: 1px solid transparent;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.875rem;
+    }
+
+    .frame-item:hover {
+      background-color: rgba(255, 255, 255, 0.05);
+    }
+
+    .frame-item.active {
+      background-color: rgba(139, 92, 246, 0.15);
+      border-color: rgba(139, 92, 246, 0.4);
+      color: #a78bfa;
+    }
+
+    .switch-container {
+      position: relative;
+      display: inline-flex;
+      height: 1.25rem;
+      width: 2.25rem;
+      cursor: pointer;
+      align-items: center;
+      border-radius: 9999px;
+      transition: background-color 0.2s;
+      background-color: #334155;
+    }
+
+    .switch-container.on {
+      background-color: #8b5cf6;
+    }
+
+    .switch-thumb {
+      height: 1rem;
+      width: 1rem;
+      border-radius: 9999px;
+      background-color: white;
+      transition: transform 0.2s;
+      transform: translateX(0.125rem);
+    }
+
+    .switch-container.on .switch-thumb {
+      transform: translateX(1.125rem);
+    }
+
+    /* Scrollbar */
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 10px;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+
+    canvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    #atlasCanvas {
+      max-width: 100%;
+      height: auto;
+      border-radius: 0.5rem;
+    }
+
+    .truncate {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Modal for Export Progress */
+    #exportModal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.8);
+      backdrop-filter: blur(4px);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #exportModal.active {
+      display: flex;
+    }
+  </style>
+</head>
+
+<body class="flex flex-col">
+  <!-- Header -->
+  <header class="h-16 glass z-20 px-6 flex items-center justify-between shrink-0">
+    <div class="flex items-center gap-3">
+      <div class="p-2 bg-violet-500/20 rounded-xl">
+        <i data-lucide="layers" class="text-violet-400 w-6 h-6"></i>
+      </div>
+      <div>
+        <h1 class="text-xl font-bold tracking-tight text-white leading-tight">SpriteMaster</h1>
+        <p class="text-[10px] uppercase tracking-widest text-slate-400 font-semibold">Plist Viewer</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-4">
+      <div class="flex items-center gap-2">
+        <label class="btn-secondary">
+          <i data-lucide="file-code" class="w-4 h-4"></i>
+          <span>PLIST</span>
+          <input type="file" id="plistInput" accept=".plist,.xml" class="hidden" />
+        </label>
+        <label class="btn-secondary">
+          <i data-lucide="image" class="w-4 h-4"></i>
+          <span>Image</span>
+          <input type="file" id="imageInput" accept="image/*" class="hidden" />
+        </label>
+      </div>
+      <div class="h-6 w-[1px] bg-slate-700"></div>
+      <button id="exportAllBtn" class="btn-primary" disabled>
+        <i data-lucide="download" class="w-4 h-4"></i>
+        <span>Export All</span>
+      </button>
+      <button id="saveProjectBtn" class="btn-secondary" disabled>
+        <i data-lucide="save" class="w-4 h-4"></i>
+        <span>Save</span>
+      </button>
+      <div class="h-6 w-[1px] bg-slate-700"></div>
+      <label class="flex items-center gap-2 cursor-pointer group">
+        <div id="yOriginSwitch" class="switch-container">
+          <div class="switch-thumb"></div>
+          <input type="checkbox" id="yOriginBottom" class="hidden" />
+        </div>
+        <span class="text-sm font-medium text-slate-300 group-hover:text-white transition-colors">OpenGL
+          (Y-Bottom)</span>
+      </label>
+    </div>
+  </header>
+
+  <main class="flex flex-1 overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="w-72 bg-slate-900/50 border-r border-slate-800 flex flex-col shrink-0">
+      <div class="p-4 border-b border-slate-800">
+        <div class="relative">
+          <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500"></i>
+          <input type="text" id="frameSearch" placeholder="Search frames..."
+            class="w-full bg-slate-800/50 border border-slate-700 rounded-lg pl-10 pr-4 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-violet-500/50 transition-all" />
+        </div>
+      </div>
+
+      <div class="px-4 py-2 flex items-center justify-between bg-slate-800/30">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Frames</h2>
+        <span id="frameCount" class="px-2 py-0.5 bg-slate-700 rounded text-[10px] font-mono text-slate-300">0</span>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-2 custom-scrollbar space-y-1" id="frameList">
+        <div class="flex flex-col items-center justify-center h-full text-slate-600 gap-3 opacity-50">
+          <i data-lucide="inbox" class="w-8 h-8"></i>
+          <p class="text-xs font-medium">No files loaded</p>
+        </div>
+      </div>
+
+      <div class="p-4 bg-slate-900 border-t border-slate-800">
+        <div id="meta" class="text-[11px] font-mono text-slate-500 truncate"></div>
+      </div>
+    </aside>
+
+    <!-- Content Area -->
+    <div class="flex-1 overflow-auto p-6 bg-slate-950 relative flex flex-col gap-6 custom-scrollbar">
+      <div id="error"
+        class="hidden p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm flex items-center gap-3">
+        <i data-lucide="alert-circle" class="w-5 h-5"></i>
+        <span></span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 shrink-0">
+        <!-- Viewport -->
+        <div class="lg:col-span-2 space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold flex items-center gap-2">
+              <i data-lucide="monitor" class="w-4 h-4 text-cyan-400"></i>
+              ATLAS VIEWPORT
+            </h3>
+            <div class="text-[10px] text-slate-400 bg-slate-800 px-3 py-1 rounded-full uppercase tracking-tighter">
+              <span id="canvasSize">0 x 0</span>
+            </div>
+          </div>
+          <div
+            class="card bg-slate-900/30 border-dashed border-2 flex items-center justify-center min-h-[500px] group relative overflow-auto border-slate-700">
+            <canvas id="atlasCanvas" style="display: none;"></canvas>
+            <div id="emptyState" class="flex flex-col items-center gap-4">
+              <div class="w-16 h-16 bg-slate-800 rounded-2xl flex items-center justify-center text-slate-600">
+                <i data-lucide="image-plus" class="w-8 h-8"></i>
+              </div>
+              <p class="text-slate-500 text-sm font-medium">Load assets to begin</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sidebar Details -->
+        <div class="space-y-6">
+          <!-- Preview -->
+          <div id="previewWrap" class="hidden space-y-4">
+            <h3 class="text-sm font-semibold flex items-center gap-2">
+              <i data-lucide="eye" class="w-4 h-4 text-pink-500"></i>
+              PREVIEW
+            </h3>
+            <div class="card p-4 flex flex-col items-center gap-4 bg-slate-900/50">
+              <div
+                class="w-full aspect-square bg-slate-950 rounded-lg flex items-center justify-center overflow-auto border border-slate-800 p-4 relative">
+                <div
+                  class="absolute inset-0 bg-[radial-gradient(#334155_1px,transparent_1px)] [background-size:16px_16px] opacity-10">
+                </div>
+                <canvas id="previewCanvas" class="relative z-10 max-w-full h-auto shadow-2xl"></canvas>
+              </div>
+              <p id="activeFrameName"
+                class="text-[10px] font-mono font-bold text-violet-400 bg-violet-500/10 px-3 py-1 rounded-full truncate max-w-full">
+              </p>
+            </div>
+          </div>
+
+          <!-- Animation Player -->
+          <div id="animationWrap" class="hidden space-y-4">
+            <h3 class="text-sm font-semibold flex items-center gap-2">
+              <i data-lucide="play-circle" class="w-4 h-4 text-emerald-400"></i>
+              ANIMATION PLAYER
+            </h3>
+            <div class="card p-4 space-y-4 bg-slate-900/50">
+              <div class="flex items-center justify-between gap-3">
+                <button id="animFirstBtn" class="btn-secondary px-3 py-2" title="First">
+                  <i data-lucide="chevrons-left" class="w-4 h-4"></i>
+                </button>
+                <button id="animPrevBtn" class="btn-secondary px-3 py-2" title="Previous">
+                  <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                </button>
+                <button id="animPlayBtn" class="btn-primary flex-1 justify-center">
+                  <i data-lucide="play" class="w-4 h-4"></i>
+                  <span>Play</span>
+                </button>
+                <button id="animNextBtn" class="btn-secondary px-3 py-2" title="Next">
+                  <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </button>
+                <button id="animLastBtn" class="btn-secondary px-3 py-2" title="Last">
+                  <i data-lucide="chevrons-right" class="w-4 h-4"></i>
+                </button>
+              </div>
+              <div class="space-y-2">
+                <div class="flex justify-between text-[11px] font-mono text-slate-400">
+                  <span>Playback Speed</span>
+                  <span id="fpsValue">12 FPS</span>
+                </div>
+                <input type="range" id="fpsRange" min="1" max="60" value="12"
+                  class="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-violet-500" />
+              </div>
+              <div class="p-2 bg-slate-950/50 rounded-lg border border-slate-800/50">
+                <div class="flex items-center justify-between text-[10px] font-mono mb-1">
+                  <span class="text-slate-500">Timeline</span>
+                  <span id="animFrameIndex" class="text-emerald-400">0 / 0</span>
+                </div>
+                <div class="h-1 w-full bg-slate-800 rounded-full overflow-hidden">
+                  <div id="animProgressBar" class="h-full bg-emerald-500 transition-all duration-100" style="width: 0%">
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Data Info -->
+          <div id="frameInfo" class="hidden space-y-4">
+            <h3 class="text-sm font-semibold flex items-center gap-2">
+              <i data-lucide="info" class="w-4 h-4 text-violet-500"></i>
+              DATA
+            </h3>
+            <div class="card bg-slate-900/30 divide-y divide-slate-800">
+              <div id="frameInfoItems" class="text-[11px] font-mono"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Export Modal -->
+  <div id="exportModal" class="p-6">
+    <div
+      class="card w-[400px] p-6 space-y-4 bg-slate-900 shadow-2xl border-violet-500/30 animate-in fade-in zoom-in duration-300">
+      <div class="flex items-center gap-3">
+        <div class="p-2 bg-violet-500/20 rounded-lg">
+          <i data-lucide="loader-2" class="w-5 h-5 text-violet-400 animate-spin"></i>
+        </div>
+        <div>
+          <h3 class="font-bold text-white">Exporting Sprites</h3>
+          <p class="text-xs text-slate-400">Saving individual images...</p>
+        </div>
+      </div>
+      <div class="space-y-2">
+        <div class="flex justify-between text-[10px] font-mono text-slate-500">
+          <span id="exportProgressText">Processing...</span>
+          <span id="exportPercent">0%</span>
+        </div>
+        <div class="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+          <div id="exportProgressBar" class="h-full bg-violet-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Drop Zone -->
+  <div id="dropZone"
+    class="fixed inset-0 flex flex-col items-center justify-center gap-4 bg-slate-950/80 backdrop-blur-sm transition-all duration-300 z-[100] hidden pointer-events-none">
+    <div
+      class="p-8 rounded-[2.5rem] bg-violet-500/10 text-violet-400 border border-violet-500/20 shadow-2xl animate-bounce">
+      <i data-lucide="upload-cloud" class="w-20 h-20"></i>
+    </div>
+    <div class="text-center space-y-2">
+      <p class="text-3xl font-bold text-white tracking-tight">Drop any files to load</p>
+      <p class="text-slate-400 font-medium">PLIST and Image files are supported</p>
+    </div>
+  </div>
+
+  <script>
+      (function () {
+        'use strict';
+        lucide.createIcons();
+
+        const plistInput = document.getElementById('plistInput');
+        const imageInput = document.getElementById('imageInput');
+        const yOriginSwitch = document.getElementById('yOriginSwitch');
+        const frameList = document.getElementById('frameList');
+        const frameInfoEl = document.getElementById('frameInfo');
+        const frameInfoItems = document.getElementById('frameInfoItems');
+        const atlasCanvas = document.getElementById('atlasCanvas');
+        const previewCanvas = document.getElementById('previewCanvas');
+        const previewWrap = document.getElementById('previewWrap');
+        const frameSearch = document.getElementById('frameSearch');
+        const frameCount = document.getElementById('frameCount');
+        const emptyState = document.getElementById('emptyState');
+        const canvasSize = document.getElementById('canvasSize');
+        const activeFrameName = document.getElementById('activeFrameName');
+        const dropZone = document.getElementById('dropZone');
+        const exportAllBtn = document.getElementById('exportAllBtn');
+        const saveProjectBtn = document.getElementById('saveProjectBtn');
+        const exportModal = document.getElementById('exportModal');
+        const exportProgressBar = document.getElementById('exportProgressBar');
+        const exportProgressText = document.getElementById('exportProgressText');
+        const exportPercent = document.getElementById('exportPercent');
+
+        const animationWrap = document.getElementById('animationWrap');
+        const animPlayBtn = document.getElementById('animPlayBtn');
+        const animFirstBtn = document.getElementById('animFirstBtn');
+        const animPrevBtn = document.getElementById('animPrevBtn');
+        const animNextBtn = document.getElementById('animNextBtn');
+        const animLastBtn = document.getElementById('animLastBtn');
+        const fpsRange = document.getElementById('fpsRange');
+        const fpsValue = document.getElementById('fpsValue');
+        const animFrameIndex = document.getElementById('animFrameIndex');
+        const animProgressBar = document.getElementById('animProgressBar');
+
+        let state = {
+          plist: null,
+          image: null,
+          plistName: null,
+          imageName: null,
+          activeFrame: null,
+          yOriginBottom: false,
+          isPlaying: false,
+          fps: 12,
+          animFrames: [],
+          currentAnimIndex: 0,
+          animTimer: null
+        };
+
+        function parseRect(str) {
+          const m = String(str).match(/\{\{(\d+),(\d+)\},\{(\d+),(\d+)\}\}/);
+          if (!m) return null;
+          return { x: parseInt(m[1], 10), y: parseInt(m[2], 10), width: parseInt(m[3], 10), height: parseInt(m[4], 10) };
+        }
+
+        function parsePoint(str) {
+          const m = String(str).match(/\{(-?\d+),(-?\d+)\}/);
+          return m ? { x: parseInt(m[1], 10), y: parseInt(m[2], 10) } : null;
+        }
+
+        function getDictString(dictEl, keyName) {
+          const keys = dictEl.querySelectorAll(':scope > key');
+          for (let i = 0; i < keys.length; i++) {
+            if (keys[i].textContent.trim() === keyName) {
+              const next = keys[i].nextElementSibling;
+              return (next && next.tagName === 'string') ? next.textContent.trim() : '';
+            }
+          }
+          return '';
+        }
+
+        function getDictBool(dictEl, keyName) {
+          const keys = dictEl.querySelectorAll(':scope > key');
+          for (let i = 0; i < keys.length; i++) {
+            if (keys[i].textContent.trim() === keyName) {
+              return keys[i].nextElementSibling?.tagName === 'true';
+            }
+          }
+          return false;
+        }
+
+        function parsePlistXml(xmlText) {
+          const parser = new DOMParser();
+          const doc = parser.parseFromString(xmlText, 'text/xml');
+          const framesKey = [...doc.querySelectorAll('key')].find(k => k.textContent.trim() === 'frames');
+          const framesEl = framesKey?.nextElementSibling;
+          if (!framesEl || framesEl.tagName !== 'dict') return { frames: {}, metadata: {} };
+
+          const frames = {};
+          const keys = framesEl.querySelectorAll(':scope > key');
+          keys.forEach(k => {
+            const name = k.textContent.trim();
+            const d = k.nextElementSibling;
+            if (d?.tagName === 'dict') {
+              frames[name] = {
+                frame: parseRect(getDictString(d, 'frame')),
+                offset: parsePoint(getDictString(d, 'offset')),
+                rotated: getDictBool(d, 'rotated'),
+                sourceColorRect: parseRect(getDictString(d, 'sourceColorRect')),
+                sourceSize: parseRect(getDictString(d, 'sourceSize'))
+              };
+            }
+          });
+          return { frames, metadata: {} };
+        }
+
+        function getFrameRectInImage(name) {
+          if (!state.plist?.frames[name] || !state.image) return null;
+          const f = state.plist.frames[name];
+          const rotated = f.rotated;
+
+          let r = rotated ? { ...f.frame, width: f.frame.height, height: f.frame.width } : { ...f.frame };
+          if (state.yOriginBottom) r.y = state.image.height - r.y - r.height;
+          return r;
+        }
+
+
+        function drawAtlas() {
+          const ctx = atlasCanvas.getContext('2d');
+          if (!state.image) {
+            atlasCanvas.width = 0; emptyState.style.display = 'flex';
+            atlasCanvas.style.display = 'none';
+            exportAllBtn.disabled = true;
+            return;
+          }
+          emptyState.style.display = 'none';
+          atlasCanvas.style.display = 'block';
+          atlasCanvas.width = state.image.width;
+          atlasCanvas.height = state.image.height;
+          canvasSize.textContent = `${state.image.width} x ${state.image.height}`;
+          ctx.drawImage(state.image, 0, 0);
+
+          if (!state.plist) { exportAllBtn.disabled = true; return; }
+          exportAllBtn.disabled = false;
+
+          const names = Object.keys(state.plist.frames);
+          names.forEach(name => {
+            if (name === state.activeFrame) return;
+            const r = getFrameRectInImage(name);
+            ctx.setLineDash([4, 3]);
+            ctx.strokeStyle = 'rgba(34, 211, 238, 0.9)';
+            ctx.lineWidth = 2.5;
+            ctx.strokeRect(r.x, r.y, r.width, r.height);
+          });
+
+          if (state.activeFrame) {
+            const r = getFrameRectInImage(state.activeFrame);
+            ctx.setLineDash([]);
+            ctx.strokeStyle = '#8b5cf6';
+            ctx.lineWidth = 4;
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#8b5cf6';
+            ctx.strokeRect(r.x, r.y, r.width, r.height);
+            ctx.shadowBlur = 0;
+          }
+        }
+
+        function drawPreview() {
+          if (!state.activeFrame || !state.image) { previewWrap.classList.add('hidden'); return; }
+          const r = getFrameRectInImage(state.activeFrame);
+          const f = state.plist.frames[state.activeFrame];
+          const rotated = f.rotated;
+
+          const outW = rotated ? r.height : r.width;
+          const outH = rotated ? r.width : r.height;
+          previewCanvas.width = outW; previewCanvas.height = outH;
+          const ctx = previewCanvas.getContext('2d');
+
+          if (rotated) {
+            ctx.translate(outW / 2, outH / 2); ctx.rotate(-Math.PI / 2);
+            ctx.drawImage(state.image, r.x, r.y, r.width, r.height, -r.width / 2, -r.height / 2, r.width, r.height);
+          } else {
+            ctx.drawImage(state.image, r.x, r.y, r.width, r.height, 0, 0, r.width, r.height);
+          }
+          previewWrap.classList.remove('hidden');
+          activeFrameName.textContent = state.activeFrame;
+        }
+
+        function renderFrameInfo() {
+          if (!state.activeFrame) { frameInfoEl.classList.add('hidden'); return; }
+          const f = state.plist.frames[state.activeFrame];
+          const r = getFrameRectInImage(state.activeFrame);
+          const rotated = f.rotated;
+          const baseW = f.frame?.width ?? r.width;
+          const baseH = f.frame?.height ?? r.height;
+          const sizeW = rotated ? baseH : baseW;
+          const sizeH = rotated ? baseW : baseH;
+
+          const rows = [];
+          rows.push(`
+          <div class="p-3 flex items-center justify-between hover:bg-white/5 transition-colors">
+            <div class="flex items-center gap-2 text-slate-500">
+              <i data-lucide="move" class="w-3 h-3"></i>
+              <span>Pos</span>
+            </div>
+            <span class="text-slate-300">${r.x}, ${r.y}</span>
+          </div>
+        `);
+          rows.push(`
+          <div class="p-3 flex items-center justify-between hover:bg-white/5 transition-colors">
+            <div class="flex items-center gap-2 text-slate-500">
+              <i data-lucide="maximize" class="w-3 h-3"></i>
+              <span>Size</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-slate-300">${sizeW} x ${sizeH}</span>
+              <button id="sizeSwapBtn" class="btn-secondary px-2 py-1 text-[10px]">
+                <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                <span>Swap</span>
+              </button>
+            </div>
+          </div>
+        `);
+          rows.push(`
+          <div class="p-3 flex items-center justify-between hover:bg-white/5 transition-colors">
+            <div class="flex items-center gap-2 text-slate-500">
+              <i data-lucide="rotate-cw" class="w-3 h-3"></i>
+              <span>Rotated</span>
+            </div>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <div id="frameRotatedSwitch" class="switch-container ${rotated ? 'on' : ''}">
+                <div class="switch-thumb"></div>
+                <input type="checkbox" id="frameRotated" class="hidden" ${rotated ? 'checked' : ''} />
+              </div>
+              <span class="text-[10px] font-mono text-slate-400">${rotated ? 'true' : 'false'}</span>
+            </label>
+          </div>
+        `);
+
+          frameInfoItems.innerHTML = rows.join('');
+          lucide.createIcons();
+
+          const rotatedInput = frameInfoItems.querySelector('#frameRotated');
+          rotatedInput?.addEventListener('change', () => {
+            f.rotated = !!rotatedInput.checked;
+            renderFrameInfo(); drawAtlas(); drawPreview();
+          });
+          frameInfoItems.querySelector('#sizeSwapBtn')?.addEventListener('click', () => {
+            const w = f.frame?.width ?? r.width;
+            const h = f.frame?.height ?? r.height;
+            if (f.frame) {
+              f.frame.width = h;
+              f.frame.height = w;
+            }
+            renderFrameInfo(); drawAtlas(); drawPreview();
+          });
+          frameInfoEl.classList.remove('hidden');
+        }
+
+        function renderFrameList(filter = '') {
+          const names = state.plist ? Object.keys(state.plist.frames).sort() : [];
+          const filtered = names.filter(n => n.toLowerCase().includes(filter.toLowerCase()));
+          frameCount.textContent = names.length;
+
+          frameList.innerHTML = filtered.length ? '' : '<div class="p-8 text-center text-xs text-slate-600">No frames</div>';
+          filtered.forEach(name => {
+            const el = document.createElement('div');
+            el.className = `frame-item ${state.activeFrame === name ? 'active' : ''}`;
+            el.innerHTML = `<i data-lucide="file" class="w-3.5 h-3.5"></i><span class="truncate">${name}</span>`;
+            el.onclick = () => {
+              state.activeFrame = name;
+              syncAnimIndexToActiveFrame();
+              renderFrameList(frameSearch.value); drawAtlas(); drawPreview(); renderFrameInfo(); updateAnimTimeline();
+            };
+            frameList.appendChild(el);
+          });
+          lucide.createIcons();
+        }
+
+        async function exportAll() {
+          if (!state.plist || !state.image) return;
+          try {
+            if (!window.showDirectoryPicker) {
+              alert("Your browser doesn't support folder selection. Please use Chrome or Edge.");
+              return;
+            }
+            const dirHandle = await window.showDirectoryPicker();
+            exportModal.classList.add('active');
+            const names = Object.keys(state.plist.frames);
+            const total = names.length;
+            let count = 0;
+            const offCanvas = document.createElement('canvas');
+            const offCtx = offCanvas.getContext('2d');
+
+            for (let name of names) {
+              const f = state.plist.frames[name];
+              const r = getFrameRectInImage(name);
+              const rotated = f.rotated;
+              const outW = rotated ? r.height : r.width;
+              const outH = rotated ? r.width : r.height;
+              offCanvas.width = outW; offCanvas.height = outH;
+              offCtx.clearRect(0, 0, outW, outH);
+              if (rotated) {
+                offCtx.save(); offCtx.translate(outW / 2, outH / 2); offCtx.rotate(-Math.PI / 2);
+                offCtx.drawImage(state.image, r.x, r.y, r.width, r.height, -r.width / 2, -r.height / 2, r.width, r.height);
+                offCtx.restore();
+              } else {
+                offCtx.drawImage(state.image, r.x, r.y, r.width, r.height, 0, 0, r.width, r.height);
+              }
+              const blob = await new Promise(resolve => offCanvas.toBlob(resolve, 'image/png'));
+              const fileName = name.includes('.') ? name : name + '.png';
+              const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+              const writable = await fileHandle.createWritable();
+              await writable.write(blob); await writable.close();
+              count++;
+              const percent = Math.round((count / total) * 100);
+              exportProgressBar.style.width = percent + '%';
+              exportPercent.textContent = percent + '%';
+              exportProgressText.textContent = `Saving ${count}/${total}...`;
+            }
+            setTimeout(() => { exportModal.classList.remove('active'); alert(`Exported ${total} images.`); }, 500);
+          } catch (err) {
+            exportModal.classList.remove('active');
+            if (err.name !== 'AbortError') alert('Export failed: ' + err.message);
+          }
+        }
+
+        function buildPlistFromFrames(frames, textureW, textureH) {
+          const escapePlist = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          let framesXml = '';
+          for (const key of Object.keys(frames)) {
+            const f = frames[key];
+            const frame = f.frame || f;
+            const x = frame.x != null ? frame.x : 0;
+            const y = frame.y != null ? frame.y : 0;
+            const w = frame.width != null ? frame.width : 0;
+            const h = frame.height != null ? frame.height : 0;
+            const rotated = !!(f.rotated || f._rotated);
+            const ow = (f.sourceSize && f.sourceSize.width) || w;
+            const oh = (f.sourceSize && f.sourceSize.height) || h;
+            const ox = (f.offset && f.offset.x != null) ? f.offset.x : 0;
+            const oy = (f.offset && f.offset.y != null) ? f.offset.y : 0;
+            framesXml += '\t\t<key>' + escapePlist(key) + '</key>\n\t\t<dict>\n';
+            framesXml += '\t\t\t<key>frame</key><string>{{' + x + ',' + y + '},{' + w + ',' + h + '}}</string>\n';
+            framesXml += '\t\t\t<key>offset</key><string>{' + ox + ',' + oy + '}</string>\n';
+            framesXml += '\t\t\t<key>rotated</key>' + (rotated ? '<true/>' : '<false/>') + '\n';
+            framesXml += '\t\t\t<key>sourceColorRect</key><string>{{0,0},{' + ow + ',' + oh + '}}</string>\n';
+            framesXml += '\t\t\t<key>sourceSize</key><string>{' + ow + ',' + oh + '}</string>\n';
+            framesXml += '\t\t</dict>\n';
+          }
+          return '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n\t<key>frames</key>\n\t<dict>\n' + framesXml + '\t</dict>\n\t<key>metadata</key>\n\t<dict>\n\t\t<key>size</key><string>{' + textureW + ',' + textureH + '}</string>\n\t</dict>\n</dict>\n</plist>';
+        }
+
+        async function saveProject() {
+          if (!state.plist || !state.image) return;
+          if (!window.showDirectoryPicker) {
+            alert("Your browser doesn't support folder selection. Please use Chrome or Edge.");
+            return;
+          }
+          try {
+            const dirHandle = await window.showDirectoryPicker();
+            const plistBase = state.plistName ? state.plistName.replace(/\.(plist|xml)$/i, '') : 'atlas';
+            const imageBase = state.imageName ? state.imageName.replace(/\.[^.]+$/, '') : 'atlas';
+
+            const plistContent = buildPlistFromFrames(state.plist.frames, state.image.width, state.image.height);
+            const plistHandle = await dirHandle.getFileHandle(plistBase + '.plist', { create: true });
+            const plistWritable = await plistHandle.createWritable();
+            await plistWritable.write(plistContent);
+            await plistWritable.close();
+
+            const canvas = document.createElement('canvas');
+            canvas.width = state.image.width;
+            canvas.height = state.image.height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(state.image, 0, 0);
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png', 1));
+            if (blob) {
+              const imageHandle = await dirHandle.getFileHandle(imageBase + '.png', { create: true });
+              const imageWritable = await imageHandle.createWritable();
+              await imageWritable.write(blob);
+              await imageWritable.close();
+            }
+            alert('Saved plist and image.');
+          } catch (err) {
+            if (err.name !== 'AbortError') alert('Save failed: ' + err.message);
+          }
+        }
+
+        function onFiles(files) {
+          for (let f of files) {
+            if (f.name.endsWith('.plist') || f.name.endsWith('.xml')) {
+              const reader = new FileReader();
+              reader.onload = () => {
+                state.plist = parsePlistXml(reader.result);
+                state.plistName = f.name || null;
+                state.activeFrame = null;
+                stopAnimation();
+                renderFrameList();
+                drawAtlas();
+                updateAnimationFrames();
+                saveProjectBtn.disabled = !state.image;
+              };
+              reader.readAsText(f);
+            } else if (f.type.startsWith('image/')) {
+              const img = new Image();
+              img.onload = () => {
+                state.image = img;
+                state.imageName = f.name || null;
+                drawAtlas();
+                drawPreview();
+                saveProjectBtn.disabled = !state.plist;
+              };
+              img.src = URL.createObjectURL(f);
+            }
+          }
+        }
+
+        function updateAnimationFrames() {
+          if (!state.plist) { state.animFrames = []; animationWrap.classList.add('hidden'); return; }
+          const filter = frameSearch.value.toLowerCase();
+          state.animFrames = Object.keys(state.plist.frames)
+            .filter(n => n.toLowerCase().includes(filter))
+            .sort();
+          if (state.animFrames.length > 1) {
+            animationWrap.classList.remove('hidden');
+            syncAnimIndexToActiveFrame();
+            updateAnimTimeline();
+          } else {
+            animationWrap.classList.add('hidden');
+            stopAnimation();
+          }
+        }
+
+        function toggleAnimation() {
+          if (state.isPlaying) stopAnimation(); else startAnimation();
+        }
+
+        function startAnimation() {
+          if (state.animFrames.length < 2) return;
+          state.isPlaying = true;
+          animPlayBtn.innerHTML = '<i data-lucide="pause" class="w-4 h-4"></i><span>Pause</span>';
+          lucide.createIcons();
+          playNextFrame();
+        }
+
+        function stopAnimation() {
+          state.isPlaying = false;
+          if (state.animTimer) clearTimeout(state.animTimer);
+          animPlayBtn.innerHTML = '<i data-lucide="play" class="w-4 h-4"></i><span>Play</span>';
+          lucide.createIcons();
+        }
+
+        function playNextFrame() {
+          if (!state.isPlaying) return;
+          setActiveFrameByIndex(state.currentAnimIndex + 1, true);
+          state.animTimer = setTimeout(playNextFrame, 1000 / state.fps);
+        }
+
+        function updateAnimTimeline() {
+          const count = state.animFrames.length;
+          const current = state.currentAnimIndex + 1;
+          animFrameIndex.textContent = `${current} / ${count}`;
+          animProgressBar.style.width = `${(current / count) * 100}%`;
+        }
+
+        function syncAnimIndexToActiveFrame() {
+          if (!state.activeFrame || !state.animFrames.length) {
+            state.currentAnimIndex = 0;
+            return;
+          }
+          const idx = state.animFrames.indexOf(state.activeFrame);
+          state.currentAnimIndex = idx >= 0 ? idx : 0;
+        }
+
+        function highlightActiveFrameInList() {
+          const items = frameList.querySelectorAll('.frame-item');
+          items.forEach(item => {
+            if (item.querySelector('span').textContent === state.activeFrame) {
+              item.classList.add('active');
+              item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            } else {
+              item.classList.remove('active');
+            }
+          });
+        }
+
+        function setActiveFrameByIndex(index, fromAnimation = false) {
+          if (!state.animFrames.length) return;
+          let nextIndex = index;
+          if (nextIndex < 0) nextIndex = 0;
+          if (nextIndex >= state.animFrames.length) {
+            if (fromAnimation) {
+              nextIndex = 0;
+            } else {
+              nextIndex = state.animFrames.length - 1;
+            }
+          }
+          state.currentAnimIndex = nextIndex;
+          state.activeFrame = state.animFrames[state.currentAnimIndex];
+          drawAtlas(); drawPreview(); renderFrameInfo(); updateAnimTimeline();
+          highlightActiveFrameInList();
+        }
+
+        plistInput.onchange = (e) => onFiles(e.target.files);
+        imageInput.onchange = (e) => onFiles(e.target.files);
+        exportAllBtn.onclick = exportAll;
+        saveProjectBtn.onclick = saveProject;
+        animPlayBtn.onclick = toggleAnimation;
+        animFirstBtn.onclick = () => { stopAnimation(); setActiveFrameByIndex(0); };
+        animPrevBtn.onclick = () => { stopAnimation(); setActiveFrameByIndex(state.currentAnimIndex - 1); };
+        animNextBtn.onclick = () => { stopAnimation(); setActiveFrameByIndex(state.currentAnimIndex + 1); };
+        animLastBtn.onclick = () => { stopAnimation(); setActiveFrameByIndex(state.animFrames.length - 1); };
+        fpsRange.oninput = (e) => {
+          state.fps = parseInt(e.target.value);
+          fpsValue.textContent = `${state.fps} FPS`;
+        };
+        yOriginSwitch.onclick = () => {
+          state.yOriginBottom = !state.yOriginBottom;
+          yOriginSwitch.classList.toggle('on', state.yOriginBottom);
+          drawAtlas(); drawPreview(); renderFrameInfo();
+        };
+        frameSearch.oninput = (e) => {
+          renderFrameList(e.target.value);
+          updateAnimationFrames();
+        };
+
+        document.body.ondragover = (e) => { e.preventDefault(); dropZone.classList.remove('hidden'); };
+        document.body.ondragleave = (e) => { if (!e.relatedTarget) dropZone.classList.add('hidden'); };
+        document.body.ondrop = (e) => { e.preventDefault(); dropZone.classList.add('hidden'); onFiles(e.dataTransfer.files); };
+
+        atlasCanvas.onmousemove = (e) => {
+          if (!state.image || !state.plist) { atlasCanvas.style.cursor = 'default'; return; }
+          const rect = atlasCanvas.getBoundingClientRect();
+          const scX = atlasCanvas.width / rect.width, scY = atlasCanvas.height / rect.height;
+          const x = (e.clientX - rect.left) * scX, y = (e.clientY - rect.top) * scY;
+          let hit = false;
+          Object.keys(state.plist.frames).some(name => {
+            const r = getFrameRectInImage(name);
+            if (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) { hit = true; return true; }
+            return false;
+          });
+          atlasCanvas.style.cursor = hit ? 'pointer' : 'default';
+        };
+        atlasCanvas.onclick = (e) => {
+          if (!state.image || !state.plist) return;
+          const rect = atlasCanvas.getBoundingClientRect();
+          const scX = atlasCanvas.width / rect.width, scY = atlasCanvas.height / rect.height;
+          const x = (e.clientX - rect.left) * scX, y = (e.clientY - rect.top) * scY;
+          let found = null, minArea = Infinity;
+          Object.keys(state.plist.frames).forEach(name => {
+            const r = getFrameRectInImage(name);
+            if (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) {
+              const area = r.width * r.height;
+              if (area < minArea) { minArea = area; found = name; }
+            }
+          });
+          if (found) { state.activeFrame = found; renderFrameList(frameSearch.value); drawAtlas(); drawPreview(); renderFrameInfo(); }
+        };
+      })();
+  </script>
+</body>
+
+</html>
