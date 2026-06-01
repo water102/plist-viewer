@@ -1,0 +1,1887 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SpriteMaster | Plist & Sprite Sheet Viewer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Outfit', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            primary: '#8b5cf6',
+            'primary-light': '#a78bfa',
+            secondary: '#ec4899',
+            accent: '#06b6d4',
+            background: '#0f172a',
+            surface: '#1e293b',
+            'surface-light': '#334155',
+            border: '#334155',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Base styles */
+    body {
+      background-color: #0f172a;
+      color: #e2e8f0;
+      font-family: 'Outfit', sans-serif;
+      margin: 0;
+      overflow: hidden;
+      height: 100vh;
+    }
+
+    /* Components using standard CSS */
+    .glass {
+      background: rgba(30, 41, 59, 0.7);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .btn-primary {
+      background-color: #8b5cf6;
+      color: white;
+      padding: 0.5rem 1rem;
+      border-radius: 0.5rem;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      border: none;
+      cursor: pointer;
+      font-weight: 500;
+      font-family: inherit;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background-color: #7c3aed;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(139, 92, 246, 0.3);
+    }
+
+    .btn-primary:disabled,
+    .btn-secondary:disabled {
+      background-color: #475569;
+      border-color: #475569;
+      color: #94a3b8;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+      opacity: 0.55;
+      pointer-events: none;
+    }
+
+    .btn-secondary {
+      background-color: #1e293b;
+      color: #e2e8f0;
+      padding: 0.5rem 1rem;
+      border-radius: 0.5rem;
+      border: 1px solid #334155;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      cursor: pointer;
+      font-weight: 500;
+      font-family: inherit;
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      border-color: #8b5cf6;
+      background-color: #334155;
+    }
+
+    .card {
+      background-color: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 0.75rem;
+      overflow: hidden;
+    }
+
+    .frame-item {
+      padding: 0.5rem 0.75rem;
+      border-radius: 0.5rem;
+      cursor: pointer;
+      transition: all 0.15s;
+      border: 1px solid transparent;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.875rem;
+    }
+
+    .frame-item:hover {
+      background-color: rgba(255, 255, 255, 0.05);
+    }
+
+    .frame-item.active {
+      background-color: rgba(139, 92, 246, 0.15);
+      border-color: rgba(139, 92, 246, 0.4);
+      color: #a78bfa;
+    }
+
+    .frame-pack-warn {
+      color: #fbbf24;
+      font-size: 10px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .frame-overlap-warn {
+      color: #f87171;
+      font-size: 10px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    /* Scrollbar */
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 10px;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+
+    canvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    #atlasViewport {
+      position: relative;
+      min-height: 500px;
+      max-height: min(70vh, 720px);
+      overflow: hidden;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    #atlasViewport.is-panning {
+      cursor: grabbing;
+    }
+
+    #atlasPanLayer {
+      position: absolute;
+      left: 0;
+      top: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+
+    #atlasCanvas {
+      display: block;
+      border-radius: 0.5rem;
+      max-width: none;
+      height: auto;
+    }
+
+    .atlas-zoom-btn {
+      padding: 0.25rem 0.5rem;
+      font-size: 10px;
+      min-width: 2rem;
+    }
+
+    .truncate {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Modal for Export Progress */
+    #exportModal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.8);
+      backdrop-filter: blur(4px);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #exportModal.active {
+      display: flex;
+    }
+  </style>
+</head>
+
+<body class="flex flex-col">
+  <!-- Header -->
+  <header class="h-16 glass z-20 px-6 flex items-center justify-between shrink-0">
+    <div class="flex items-center gap-3">
+      <div class="p-2 bg-violet-500/20 rounded-xl">
+        <i data-lucide="layers" class="text-violet-400 w-6 h-6"></i>
+      </div>
+      <div>
+        <h1 class="text-xl font-bold tracking-tight text-white leading-tight">SpriteMaster</h1>
+        <p class="text-[10px] uppercase tracking-widest text-slate-400 font-semibold">Plist Viewer</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-4">
+      <button id="exportAllBtn" class="btn-primary" disabled title="Download all frames as a ZIP file">
+        <i data-lucide="download" class="w-4 h-4"></i>
+        <span>Export ZIP</span>
+      </button>
+      <button id="exportGameJsonBtn" class="btn-secondary" disabled title="TexturePacker JSON for PixiJS and Phaser 3">
+        <i data-lucide="braces" class="w-4 h-4"></i>
+        <span>Export JSON</span>
+      </button>
+      <button id="savePlistBtn" class="btn-secondary" disabled title="Download plist (works when opening HTML as local file)">
+        <i data-lucide="file-down" class="w-4 h-4"></i>
+        <span>Save plist</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="flex flex-1 overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="w-72 bg-slate-900/50 border-r border-slate-800 flex flex-col shrink-0">
+      <div class="p-4 border-b border-slate-800">
+        <div class="relative">
+          <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500"></i>
+          <input type="text" id="frameSearch" placeholder="Search frames..."
+            class="w-full bg-slate-800/50 border border-slate-700 rounded-lg pl-10 pr-4 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-violet-500/50 transition-all" />
+        </div>
+      </div>
+
+      <div class="px-4 py-2 flex items-center justify-between bg-slate-800/30">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Frames</h2>
+        <span id="frameCount" class="px-2 py-0.5 bg-slate-700 rounded text-[10px] font-mono text-slate-300">0</span>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-2 custom-scrollbar space-y-1" id="frameList">
+        <div class="flex flex-col items-center justify-center h-full text-slate-600 gap-3 opacity-50">
+          <i data-lucide="inbox" class="w-8 h-8"></i>
+          <p class="text-xs font-medium">No files loaded</p>
+        </div>
+      </div>
+
+      <div class="p-4 bg-slate-900 border-t border-slate-800">
+        <div id="meta" class="text-[11px] font-mono text-slate-500 truncate"></div>
+      </div>
+    </aside>
+
+    <!-- Content Area -->
+    <div class="flex-1 overflow-auto p-6 bg-slate-950 relative flex flex-col gap-6 custom-scrollbar">
+      <div id="error"
+        class="hidden p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm flex items-center gap-3">
+        <i data-lucide="alert-circle" class="w-5 h-5"></i>
+        <span></span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 shrink-0">
+        <!-- Viewport -->
+        <div class="lg:col-span-2 space-y-4">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <h3 class="text-sm font-semibold flex items-center gap-2">
+              <i data-lucide="monitor" class="w-4 h-4 text-cyan-400"></i>
+              ATLAS VIEWPORT
+            </h3>
+            <div class="flex items-center gap-2 flex-wrap">
+              <div id="atlasZoomToolbar" class="hidden items-center gap-1">
+                <button type="button" id="atlasFitBtn" class="btn-secondary atlas-zoom-btn" title="Fit to view">Fit</button>
+                <button type="button" id="atlasZoom100Btn" class="btn-secondary atlas-zoom-btn" title="100%">1:1</button>
+                <button type="button" id="atlasZoomOutBtn" class="btn-secondary atlas-zoom-btn" title="Zoom out">−</button>
+                <span id="atlasZoomLabel" class="text-[10px] font-mono text-slate-400 w-10 text-center">100%</span>
+                <button type="button" id="atlasZoomInBtn" class="btn-secondary atlas-zoom-btn" title="Zoom in">+</button>
+              </div>
+              <div class="text-[10px] text-slate-400 bg-slate-800 px-3 py-1 rounded-full uppercase tracking-tighter">
+                <span id="canvasSize">0 x 0</span>
+              </div>
+            </div>
+          </div>
+          <div
+            id="atlasViewport"
+            class="card bg-slate-900/30 border-dashed border-2 flex items-center justify-center group relative border-slate-700">
+            <div id="atlasPanLayer">
+              <canvas id="atlasCanvas" style="display: none;"></canvas>
+            </div>
+            <div id="emptyState" class="flex flex-col items-center gap-4 absolute inset-0 justify-center">
+              <div class="w-16 h-16 bg-slate-800 rounded-2xl flex items-center justify-center text-slate-600">
+                <i data-lucide="image-plus" class="w-8 h-8"></i>
+              </div>
+              <p class="text-slate-500 text-sm font-medium">Load assets to begin</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sidebar Details -->
+        <div class="space-y-6">
+          <!-- Preview -->
+          <div id="previewWrap" class="hidden space-y-4">
+            <div class="flex items-center justify-between gap-3">
+              <h3 class="text-sm font-semibold flex items-center gap-2">
+                <i data-lucide="eye" class="w-4 h-4 text-pink-500"></i>
+                PREVIEW
+              </h3>
+              <button id="previewSaveBtn" type="button" class="btn-secondary text-[11px] py-1.5 px-3 shrink-0" disabled
+                title="Download this frame as PNG">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span>Save</span>
+              </button>
+            </div>
+            <div class="card p-4 flex flex-col items-center gap-4 bg-slate-900/50">
+              <div
+                class="w-full aspect-square bg-slate-950 rounded-lg flex items-center justify-center overflow-auto border border-slate-800 p-4 relative">
+                <div
+                  class="absolute inset-0 bg-[radial-gradient(#334155_1px,transparent_1px)] [background-size:16px_16px] opacity-10">
+                </div>
+                <canvas id="previewCanvas" class="relative z-10 max-w-full h-auto shadow-2xl"></canvas>
+              </div>
+              <p id="activeFrameName"
+                class="text-[10px] font-mono font-bold text-violet-400 bg-violet-500/10 px-3 py-1 rounded-full truncate max-w-full">
+              </p>
+            </div>
+          </div>
+
+          <!-- Animation Player -->
+          <div id="animationWrap" class="hidden space-y-4">
+            <h3 class="text-sm font-semibold flex items-center gap-2">
+              <i data-lucide="play-circle" class="w-4 h-4 text-emerald-400"></i>
+              ANIMATION PLAYER
+            </h3>
+            <div class="card p-4 space-y-4 bg-slate-900/50">
+              <div class="space-y-1">
+                <label for="animGroupSelect" class="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Clip</label>
+                <select id="animGroupSelect"
+                  class="w-full bg-slate-800/80 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-violet-500/50">
+                </select>
+              </div>
+              <p class="text-[10px] text-slate-500">Shortcuts: ← → frames, Space play, / search</p>
+              <div class="flex items-center justify-between gap-3">
+                <button id="animFirstBtn" class="btn-secondary px-3 py-2" title="First">
+                  <i data-lucide="chevrons-left" class="w-4 h-4"></i>
+                </button>
+                <button id="animPrevBtn" class="btn-secondary px-3 py-2" title="Previous">
+                  <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                </button>
+                <button id="animPlayBtn" class="btn-primary flex-1 justify-center">
+                  <i data-lucide="play" class="w-4 h-4"></i>
+                  <span>Play</span>
+                </button>
+                <button id="animNextBtn" class="btn-secondary px-3 py-2" title="Next">
+                  <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </button>
+                <button id="animLastBtn" class="btn-secondary px-3 py-2" title="Last">
+                  <i data-lucide="chevrons-right" class="w-4 h-4"></i>
+                </button>
+              </div>
+              <div class="space-y-2">
+                <div class="flex justify-between text-[11px] font-mono text-slate-400">
+                  <span>Playback Speed</span>
+                  <span id="fpsValue">12 FPS</span>
+                </div>
+                <input type="range" id="fpsRange" min="1" max="60" value="12"
+                  class="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-violet-500" />
+              </div>
+              <div class="p-2 bg-slate-950/50 rounded-lg border border-slate-800/50">
+                <div class="flex items-center justify-between text-[10px] font-mono mb-1">
+                  <span class="text-slate-500">Timeline</span>
+                  <span id="animFrameIndex" class="text-emerald-400">0 / 0</span>
+                </div>
+                <div class="h-1 w-full bg-slate-800 rounded-full overflow-hidden">
+                  <div id="animProgressBar" class="h-full bg-emerald-500 transition-all duration-100" style="width: 0%">
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Data Info -->
+          <div id="frameInfo" class="hidden space-y-4">
+            <h3 class="text-sm font-semibold flex items-center gap-2">
+              <i data-lucide="info" class="w-4 h-4 text-violet-500"></i>
+              DATA
+            </h3>
+            <div class="card bg-slate-900/30 divide-y divide-slate-800">
+              <div id="frameInfoItems" class="text-[11px] font-mono"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Export Modal -->
+  <div id="exportModal" class="p-6">
+    <div
+      class="card w-[400px] p-6 space-y-4 bg-slate-900 shadow-2xl border-violet-500/30 animate-in fade-in zoom-in duration-300">
+      <div class="flex items-center gap-3">
+        <div class="p-2 bg-violet-500/20 rounded-lg">
+          <i data-lucide="loader-2" class="w-5 h-5 text-violet-400 animate-spin"></i>
+        </div>
+        <div>
+          <h3 class="font-bold text-white">Exporting Sprites</h3>
+          <p class="text-xs text-slate-400">Saving individual images...</p>
+        </div>
+      </div>
+      <div class="space-y-2">
+        <div class="flex justify-between text-[10px] font-mono text-slate-500">
+          <span id="exportProgressText">Processing...</span>
+          <span id="exportPercent">0%</span>
+        </div>
+        <div class="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+          <div id="exportProgressBar" class="h-full bg-violet-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Drop Zone -->
+  <div id="dropZone"
+    class="fixed inset-0 flex flex-col items-center justify-center gap-4 bg-slate-950/80 backdrop-blur-sm transition-all duration-300 z-[100] hidden pointer-events-none">
+    <div
+      class="p-8 rounded-[2.5rem] bg-violet-500/10 text-violet-400 border border-violet-500/20 shadow-2xl animate-bounce">
+      <i data-lucide="upload-cloud" class="w-20 h-20"></i>
+    </div>
+    <div class="text-center space-y-2">
+      <p class="text-3xl font-bold text-white tracking-tight">Drop any files to load</p>
+      <p class="text-slate-400 font-medium">PLIST and Image files are supported</p>
+    </div>
+  </div>
+
+  <script>
+      (function () {
+        'use strict';
+        lucide.createIcons();
+
+        const frameList = document.getElementById('frameList');
+        const frameInfoEl = document.getElementById('frameInfo');
+        const frameInfoItems = document.getElementById('frameInfoItems');
+        const atlasCanvas = document.getElementById('atlasCanvas');
+        const previewCanvas = document.getElementById('previewCanvas');
+        const previewWrap = document.getElementById('previewWrap');
+        const previewSaveBtn = document.getElementById('previewSaveBtn');
+        const frameSearch = document.getElementById('frameSearch');
+        const frameCount = document.getElementById('frameCount');
+        const meta = document.getElementById('meta');
+        const emptyState = document.getElementById('emptyState');
+        const canvasSize = document.getElementById('canvasSize');
+        const activeFrameName = document.getElementById('activeFrameName');
+        const dropZone = document.getElementById('dropZone');
+        const exportAllBtn = document.getElementById('exportAllBtn');
+        const exportGameJsonBtn = document.getElementById('exportGameJsonBtn');
+        const savePlistBtn = document.getElementById('savePlistBtn');
+        const exportModal = document.getElementById('exportModal');
+        const exportProgressBar = document.getElementById('exportProgressBar');
+        const exportProgressText = document.getElementById('exportProgressText');
+        const exportPercent = document.getElementById('exportPercent');
+
+        const animationWrap = document.getElementById('animationWrap');
+        const animPlayBtn = document.getElementById('animPlayBtn');
+        const animFirstBtn = document.getElementById('animFirstBtn');
+        const animPrevBtn = document.getElementById('animPrevBtn');
+        const animNextBtn = document.getElementById('animNextBtn');
+        const animLastBtn = document.getElementById('animLastBtn');
+        const fpsRange = document.getElementById('fpsRange');
+        const fpsValue = document.getElementById('fpsValue');
+        const animFrameIndex = document.getElementById('animFrameIndex');
+        const animProgressBar = document.getElementById('animProgressBar');
+        const animGroupSelect = document.getElementById('animGroupSelect');
+        const errorEl = document.getElementById('error');
+        const errorText = errorEl.querySelector('span');
+        const atlasViewport = document.getElementById('atlasViewport');
+        const atlasPanLayer = document.getElementById('atlasPanLayer');
+        const atlasZoomToolbar = document.getElementById('atlasZoomToolbar');
+        const atlasZoomLabel = document.getElementById('atlasZoomLabel');
+        const atlasFitBtn = document.getElementById('atlasFitBtn');
+        const atlasZoom100Btn = document.getElementById('atlasZoom100Btn');
+        const atlasZoomInBtn = document.getElementById('atlasZoomInBtn');
+        const atlasZoomOutBtn = document.getElementById('atlasZoomOutBtn');
+
+        let state = {
+          plist: null,
+          image: null,
+          plistName: null,
+          imageName: null,
+          activeFrame: null,
+          isPlaying: false,
+          fps: 12,
+          animFrames: [],
+          currentAnimIndex: 0,
+          animTimer: null,
+          animGroupKey: '__all__',
+          atlasView: { zoom: 1, panX: 0, panY: 0 },
+          atlasPanning: false,
+          atlasPanStart: null,
+          atlasSuppressClick: false
+        };
+
+        function parseRect(str) {
+          const m = String(str).match(/\{\{(\d+),(\d+)\},\{(\d+),(\d+)\}\}/);
+          if (!m) return null;
+          return { x: parseInt(m[1], 10), y: parseInt(m[2], 10), width: parseInt(m[3], 10), height: parseInt(m[4], 10) };
+        }
+
+        function parsePoint(str) {
+          const m = String(str).match(/\{(-?\d+),(-?\d+)\}/);
+          return m ? { x: parseInt(m[1], 10), y: parseInt(m[2], 10) } : null;
+        }
+
+        function parseSize(str) {
+          const m = String(str).match(/^\{(\d+),(\d+)\}$/);
+          return m ? { width: parseInt(m[1], 10), height: parseInt(m[2], 10) } : null;
+        }
+
+        function parseFrameEntry(dictEl) {
+          const textureRectStr = getDictString(dictEl, 'textureRect');
+          const frameStr = getDictString(dictEl, 'frame') || textureRectStr;
+          const offsetStr = getDictString(dictEl, 'offset') || getDictString(dictEl, 'spriteOffset');
+          const rotated = getDictBool(dictEl, 'rotated') || getDictBool(dictEl, 'textureRotated');
+          const sourceColorStr = getDictString(dictEl, 'sourceColorRect');
+          const sourceSizeStr = getDictString(dictEl, 'sourceSize');
+          const spriteSize = parseSize(getDictString(dictEl, 'spriteSize'));
+          const spriteSourceSize = parseSize(getDictString(dictEl, 'spriteSourceSize'));
+          return {
+            frame: parseRect(frameStr),
+            offset: parsePoint(offsetStr),
+            rotated,
+            plistFormat: textureRectStr ? 'format3' : 'cocos2d',
+            sourceColorRect: parseRect(sourceColorStr) || (spriteSize ? { x: 0, y: 0, width: spriteSize.width, height: spriteSize.height } : null),
+            sourceSize: parseRect(sourceSizeStr) || parseSize(sourceSizeStr) || spriteSourceSize || spriteSize,
+            packModeUser: null,
+            packModeResolved: null
+          };
+        }
+
+        function rectOverlapArea(a, b) {
+          const x1 = Math.max(a.x, b.x);
+          const y1 = Math.max(a.y, b.y);
+          const x2 = Math.min(a.x + a.width, b.x + b.width);
+          const y2 = Math.min(a.y + a.height, b.y + b.height);
+          if (x2 <= x1 || y2 <= y1) return 0;
+          return (x2 - x1) * (y2 - y1);
+        }
+
+        function getCandidateAtlasRect(f, mode) {
+          const r = { ...f.frame };
+          if (mode === 'swapped') return { x: r.x, y: r.y, width: r.height, height: r.width };
+          return r;
+        }
+
+        function getLayoutAtlasRect(other) {
+          if (!other?.frame) return null;
+          const r = { ...other.frame };
+          if (other.plistFormat === 'cocos2d' && other.rotated && getEffectivePackMode(other) !== 'direct') {
+            return { x: r.x, y: r.y, width: r.height, height: r.width };
+          }
+          return r;
+        }
+
+        function analyzeRegionAlpha(img, x, y, w, h) {
+          if (w <= 0 || h <= 0 || x < 0 || y < 0) return null;
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          try {
+            ctx.drawImage(img, x, y, w, h, 0, 0, w, h);
+          } catch (e) {
+            return null;
+          }
+          const { data } = ctx.getImageData(0, 0, w, h);
+          let minX = w, maxX = 0, minY = h, maxY = 0, count = 0;
+          for (let py = 0; py < h; py++) {
+            for (let px = 0; px < w; px++) {
+              if (data[(py * w + px) * 4 + 3] < 12) continue;
+              count++;
+              if (px < minX) minX = px;
+              if (px > maxX) maxX = px;
+              if (py < minY) minY = py;
+              if (py > maxY) maxY = py;
+            }
+          }
+          if (count < 16) return null;
+          const bw = maxX - minX + 1;
+          const bh = maxY - minY + 1;
+          return { vertical: bh / (bw + bh), area: bw * bh };
+        }
+
+        function layoutOverlapScore(f, mode, frames, frameName) {
+          const self = getCandidateAtlasRect(f, mode);
+          let total = 0;
+          Object.keys(frames).forEach(name => {
+            if (name === frameName) return;
+            const otherR = getLayoutAtlasRect(frames[name]);
+            if (otherR) total += rectOverlapArea(self, otherR);
+          });
+          return total;
+        }
+
+        function detectPackMode(f, frames, frameName, img) {
+          if (!f.rotated || f.plistFormat !== 'cocos2d' || !f.frame || !img) return null;
+          const r = f.frame;
+          const layoutDirect = layoutOverlapScore(f, 'direct', frames, frameName);
+          const layoutSwapped = layoutOverlapScore(f, 'swapped', frames, frameName);
+          const alphaDirect = analyzeRegionAlpha(img, r.x, r.y, r.width, r.height);
+          const alphaSwapped = analyzeRegionAlpha(img, r.x, r.y, r.height, r.width);
+          const expectTall = r.height >= r.width;
+
+          let votesDirect = 0;
+          let votesSwapped = 0;
+
+          if (layoutDirect < layoutSwapped * 0.92) votesDirect++;
+          else if (layoutSwapped < layoutDirect * 0.92) votesSwapped++;
+
+          if (alphaDirect && alphaSwapped) {
+            const directTall = alphaDirect.vertical > 0.52;
+            const swappedWide = alphaSwapped.vertical < 0.48;
+            if (expectTall) {
+              if (directTall) votesDirect++;
+              if (swappedWide) votesSwapped++;
+            } else {
+              if (!directTall) votesDirect++;
+              if (!swappedWide) votesSwapped++;
+            }
+          }
+
+          if (votesDirect > votesSwapped) return 'direct';
+          if (votesSwapped > votesDirect) return 'swapped';
+          if (layoutDirect === 0 && layoutSwapped === 0) return 'swapped';
+          const layoutRatio = layoutDirect / (layoutSwapped + 1);
+          if (layoutRatio > 0.88 && layoutRatio < 1.12) return 'ambiguous';
+          return layoutDirect < layoutSwapped ? 'direct' : 'swapped';
+        }
+
+        function detectAllPackModes() {
+          if (!state.plist || !state.image) return;
+          const frames = state.plist.frames;
+          Object.keys(frames).forEach(name => {
+            const f = frames[name];
+            if (f.packModeUser) return;
+            f.packModeResolved = detectPackMode(f, frames, name, state.image);
+          });
+        }
+
+        function getEffectivePackMode(f) {
+          if (f.packModeUser) return f.packModeUser;
+          if (f.packModeResolved === 'direct' || f.packModeResolved === 'swapped') return f.packModeResolved;
+          return 'swapped';
+        }
+
+        function usesDirectCocosDraw(f) {
+          return f.plistFormat === 'cocos2d' && f.rotated && getEffectivePackMode(f) === 'direct';
+        }
+
+        function getPlistRotatedForSave(f) {
+          if (f.plistFormat === 'format3') return !!f.rotated;
+          if (!f.rotated) return false;
+          return getEffectivePackMode(f) === 'swapped';
+        }
+
+        function getPackModeLabel(f) {
+          if (f.packModeUser) return 'Manual: ' + f.packModeUser;
+          if (f.packModeResolved === 'ambiguous') return 'Uncertain (tap to fix)';
+          if (f.packModeResolved) return 'Auto: ' + f.packModeResolved;
+          return f.rotated ? 'swapped (default)' : '—';
+        }
+
+        function isPackModeUncertain(f) {
+          return f.plistFormat === 'cocos2d' && f.rotated && !f.packModeUser && f.packModeResolved === 'ambiguous';
+        }
+
+        function cyclePackMode(f) {
+          if (!f.rotated || f.plistFormat !== 'cocos2d') return;
+          f.packModeUser = getEffectivePackMode(f) === 'direct' ? 'swapped' : 'direct';
+          f.packModeResolved = f.packModeUser;
+          syncFramePlistFromAtlas(f);
+        }
+
+        function frameToPlistSave(f) {
+          const atlas = getAtlasRect(f);
+          const rotated = getPlistRotatedForSave(f);
+          if (!atlas || !f.frame) {
+            return { x: 0, y: 0, width: 0, height: 0, rotated: !!rotated };
+          }
+          if (f.plistFormat === 'cocos2d' && rotated) {
+            return {
+              x: atlas.x,
+              y: atlas.y,
+              width: atlas.height,
+              height: atlas.width,
+              rotated: true
+            };
+          }
+          return {
+            x: atlas.x,
+            y: atlas.y,
+            width: atlas.width,
+            height: atlas.height,
+            rotated: !!rotated
+          };
+        }
+
+        function syncFramePlistFromAtlas(f) {
+          const saved = frameToPlistSave(f);
+          f.frame.x = saved.x;
+          f.frame.y = saved.y;
+          f.frame.width = saved.width;
+          f.frame.height = saved.height;
+          f.rotated = saved.rotated;
+        }
+
+        function getOverlappingFrameNames(frameName) {
+          if (!state.plist?.frames[frameName]) return [];
+          const r = getAtlasRect(state.plist.frames[frameName]);
+          if (!r) return [];
+          return Object.keys(state.plist.frames).filter(name => {
+            if (name === frameName) return false;
+            const other = getAtlasRect(state.plist.frames[name]);
+            if (!other) return false;
+            const sameAtlas = r.x === other.x && r.y === other.y
+              && r.width === other.width && r.height === other.height;
+            if (sameAtlas) return false;
+            const area = rectOverlapArea(r, other);
+            const minArea = Math.min(r.width * r.height, other.width * other.height);
+            return minArea > 0 && area / minArea > 0.5;
+          });
+        }
+
+        function getConflictFrameNames() {
+          const conflicted = new Set();
+          if (!state.plist) return conflicted;
+          Object.keys(state.plist.frames).forEach(name => {
+            getOverlappingFrameNames(name).forEach(other => {
+              conflicted.add(name);
+              conflicted.add(other);
+            });
+          });
+          return conflicted;
+        }
+
+        function drawConflictZones(ctx) {
+          if (!state.plist) return;
+          const names = Object.keys(state.plist.frames);
+          const drawn = new Set();
+          names.forEach(name => {
+            getOverlappingFrameNames(name).forEach(other => {
+              const key = [name, other].sort().join('|');
+              if (drawn.has(key)) return;
+              drawn.add(key);
+              const a = getFrameRectInImage(name);
+              const b = getFrameRectInImage(other);
+              if (!a || !b) return;
+              const x1 = Math.max(a.x, b.x);
+              const y1 = Math.max(a.y, b.y);
+              const x2 = Math.min(a.x + a.width, b.x + b.width);
+              const y2 = Math.min(a.y + a.height, b.y + b.height);
+              if (x2 > x1 && y2 > y1) {
+                ctx.fillStyle = 'rgba(248, 113, 113, 0.22)';
+                ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+              }
+            });
+          });
+        }
+
+        function alignFrameToReference(targetName, refName) {
+          const ref = state.plist.frames[refName];
+          const target = state.plist.frames[targetName];
+          if (!ref || !target) return;
+          target.frame = { ...ref.frame };
+          target.offset = ref.offset ? { ...ref.offset } : { x: 0, y: 0 };
+          target.rotated = ref.rotated;
+          target.packModeUser = ref.packModeUser;
+          target.packModeResolved = ref.packModeResolved;
+        }
+
+        function getDictString(dictEl, keyName) {
+          const keys = dictEl.querySelectorAll(':scope > key');
+          for (let i = 0; i < keys.length; i++) {
+            if (keys[i].textContent.trim() === keyName) {
+              const next = keys[i].nextElementSibling;
+              return (next && next.tagName === 'string') ? next.textContent.trim() : '';
+            }
+          }
+          return '';
+        }
+
+        function getDictBool(dictEl, keyName) {
+          const keys = dictEl.querySelectorAll(':scope > key');
+          for (let i = 0; i < keys.length; i++) {
+            if (keys[i].textContent.trim() === keyName) {
+              return keys[i].nextElementSibling?.tagName === 'true';
+            }
+          }
+          return false;
+        }
+
+        function parsePlistXml(xmlText) {
+          const parser = new DOMParser();
+          const doc = parser.parseFromString(xmlText, 'text/xml');
+          const framesKey = [...doc.querySelectorAll('key')].find(k => k.textContent.trim() === 'frames');
+          const framesEl = framesKey?.nextElementSibling;
+          if (!framesEl || framesEl.tagName !== 'dict') return { frames: {}, metadata: {} };
+
+          const frames = {};
+          const keys = framesEl.querySelectorAll(':scope > key');
+          keys.forEach(k => {
+            const name = k.textContent.trim();
+            const d = k.nextElementSibling;
+            if (d?.tagName === 'dict') {
+              frames[name] = parseFrameEntry(d);
+            }
+          });
+
+          const metadata = {};
+          const metaKey = [...doc.querySelectorAll('key')].find(k => k.textContent.trim() === 'metadata');
+          const metaEl = metaKey?.nextElementSibling;
+          if (metaEl?.tagName === 'dict') {
+            const sizeStr = getDictString(metaEl, 'size');
+            if (sizeStr) {
+              const sz = parseSize(sizeStr);
+              if (sz) metadata.size = sz;
+            }
+          }
+          return { frames, metadata };
+        }
+
+        function showBanner(message, isError = true) {
+          errorText.textContent = message;
+          errorEl.classList.remove('hidden');
+          errorEl.classList.toggle('bg-red-500/10', isError);
+          errorEl.classList.toggle('border-red-500/20', isError);
+          errorEl.classList.toggle('text-red-400', isError);
+          errorEl.classList.toggle('bg-amber-500/10', !isError);
+          errorEl.classList.toggle('border-amber-500/20', !isError);
+          errorEl.classList.toggle('text-amber-300', !isError);
+        }
+
+        function hideBanner() {
+          errorEl.classList.add('hidden');
+        }
+
+        function fileBaseName(name) {
+          return String(name || '').replace(/\.[^.]+$/i, '').toLowerCase();
+        }
+
+        function collectDroppedFiles(fileList) {
+          const plists = [];
+          const images = [];
+          Array.from(fileList || []).forEach(f => {
+            const n = f.name.toLowerCase();
+            if (n.endsWith('.plist') || n.endsWith('.xml')) plists.push(f);
+            else if (f.type.startsWith('image/')) images.push(f);
+          });
+          return { plists, images };
+        }
+
+        function pairPlistAndImage(plists, images) {
+          if (!plists.length) return { plist: null, image: null, warning: null };
+          const imageByBase = new Map(images.map(f => [fileBaseName(f.name), f]));
+          let plist = plists[0];
+          if (plists.length > 1 && images.length) {
+            const matched = plists.find(p => imageByBase.has(fileBaseName(p.name)));
+            if (matched) plist = matched;
+          }
+          const pickImage = (plistFile) => {
+            const base = fileBaseName(plistFile.name);
+            if (imageByBase.has(base)) return imageByBase.get(base);
+            if (images.length === 1 && plists.length === 1) return images[0];
+            if (images.length === 1) return images[0];
+            return null;
+          };
+          const image = pickImage(plist);
+          let warning = null;
+          if (plists.length > 1) {
+            warning = `Multiple plists dropped; loaded "${plist.name}". Match images by the same base name.`;
+          } else if (!image && images.length > 1) {
+            warning = `Could not match an image for "${plist.name}". Expected the same base name as the plist.`;
+          } else if (!image) {
+            warning = 'Plist loaded. Drop the matching sprite sheet image.';
+          }
+          return { plist, image, warning, extraPlists: plists.slice(1) };
+        }
+
+        function validateTextureSize() {
+          if (!state.plist || !state.image) return;
+          const meta = state.plist.metadata?.size;
+          if (!meta) return;
+          if (meta.width !== state.image.width || meta.height !== state.image.height) {
+            showBanner(
+              `Texture size mismatch: plist metadata ${meta.width}×${meta.height}, image ${state.image.width}×${state.image.height}.`,
+              false
+            );
+          }
+        }
+
+        function applyAtlasViewTransform() {
+          const { zoom, panX, panY } = state.atlasView;
+          atlasPanLayer.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+          atlasZoomLabel.textContent = Math.round(zoom * 100) + '%';
+        }
+
+        function clampAtlasZoom(z) {
+          return Math.min(8, Math.max(0.05, z));
+        }
+
+        function fitAtlasToView() {
+          if (!state.image || !atlasViewport.clientWidth) return;
+          const pad = 24;
+          const vw = atlasViewport.clientWidth - pad;
+          const vh = atlasViewport.clientHeight - pad;
+          const scale = Math.min(vw / state.image.width, vh / state.image.height, 1);
+          state.atlasView.zoom = clampAtlasZoom(scale);
+          state.atlasView.panX = pad / 2 + Math.max(0, (vw - state.image.width * state.atlasView.zoom) / 2);
+          state.atlasView.panY = pad / 2 + Math.max(0, (vh - state.image.height * state.atlasView.zoom) / 2);
+          applyAtlasViewTransform();
+        }
+
+        function setAtlasZoom(nextZoom, anchorX, anchorY) {
+          const prev = state.atlasView.zoom;
+          const z = clampAtlasZoom(nextZoom);
+          if (anchorX != null && anchorY != null) {
+            state.atlasView.panX = anchorX - ((anchorX - state.atlasView.panX) * z) / prev;
+            state.atlasView.panY = anchorY - ((anchorY - state.atlasView.panY) * z) / prev;
+          }
+          state.atlasView.zoom = z;
+          applyAtlasViewTransform();
+        }
+
+        function getAtlasPointerOnCanvas(e) {
+          const rect = atlasCanvas.getBoundingClientRect();
+          if (!rect.width || !rect.height) return null;
+          const scX = atlasCanvas.width / rect.width;
+          const scY = atlasCanvas.height / rect.height;
+          return {
+            x: (e.clientX - rect.left) * scX,
+            y: (e.clientY - rect.top) * scY
+          };
+        }
+
+        function isTypingTarget(el) {
+          if (!el) return false;
+          const tag = el.tagName;
+          return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+        }
+
+        function getAtlasRect(f) {
+          if (!f?.frame) return null;
+          const r = { ...f.frame };
+          if (f.rotated && f.plistFormat === 'cocos2d' && !usesDirectCocosDraw(f)) {
+            return { x: r.x, y: r.y, width: r.height, height: r.width };
+          }
+          return r;
+        }
+
+        function getSpriteOutputSize(f) {
+          const r = f.frame;
+          if (f.sourceSize?.width != null && f.sourceSize?.height != null) {
+            return { width: f.sourceSize.width, height: f.sourceSize.height };
+          }
+          if (f.plistFormat === 'format3' && f.rotated) {
+            return { width: r.height, height: r.width };
+          }
+          if (f.rotated && f.plistFormat === 'cocos2d') {
+            return { width: r.width, height: r.height };
+          }
+          return { width: r.width, height: r.height };
+        }
+
+        function getFrameRectInImage(name) {
+          if (!state.plist?.frames[name] || !state.image) return null;
+          return getAtlasRect(state.plist.frames[name]);
+        }
+
+        function drawSpriteToContext(ctx, img, f, destW, destH) {
+          const out = destW != null ? { width: destW, height: destH } : getSpriteOutputSize(f);
+          const rect = f.frame;
+          const offset = f.offset || { x: 0, y: 0 };
+          const origSize = (f.sourceSize?.width != null) ? f.sourceSize : out;
+          if (f.plistFormat === 'cocos2d') {
+            if (f.rotated && usesDirectCocosDraw(f)) {
+              const xOffset = offset.x + (origSize.width - rect.width) / 2;
+              const yOffset = -offset.y + (origSize.height - rect.height) / 2;
+              ctx.drawImage(img, rect.x, rect.y, rect.width, rect.height, xOffset, yOffset, rect.width, rect.height);
+            } else if (f.rotated) {
+              const xOffset = offset.x + (origSize.width - rect.height) / 2;
+              const yOffset = -offset.y + (origSize.height - rect.width) / 2;
+              ctx.save();
+              ctx.translate(xOffset + rect.height / 2, yOffset + rect.width / 2);
+              ctx.rotate(-Math.PI / 2);
+              ctx.drawImage(img, rect.x, rect.y, rect.height, rect.width, -rect.width / 2, -rect.height / 2, rect.width, rect.height);
+              ctx.restore();
+            } else {
+              const xOffset = offset.x + (origSize.width - rect.width) / 2;
+              const yOffset = -offset.y + (origSize.height - rect.height) / 2;
+              ctx.drawImage(img, rect.x, rect.y, rect.width, rect.height, xOffset, yOffset, rect.width, rect.height);
+            }
+            return;
+          }
+          const src = getAtlasRect(f);
+          if (f.rotated) {
+            ctx.save();
+            ctx.translate(out.width / 2, out.height / 2);
+            ctx.rotate(-Math.PI / 2);
+            ctx.drawImage(img, src.x, src.y, src.width, src.height, -src.height / 2, -src.width / 2, src.height, src.width);
+            ctx.restore();
+          } else {
+            ctx.drawImage(img, src.x, src.y, src.width, src.height, 0, 0, out.width, out.height);
+          }
+        }
+
+
+        function hasExportData() {
+          return !!(state.plist && state.image
+            && state.image.width > 0 && state.image.height > 0
+            && Object.keys(state.plist.frames || {}).length > 0);
+        }
+
+        function updateToolbarExportButtons() {
+          const ready = hasExportData();
+          exportAllBtn.disabled = !ready;
+          exportGameJsonBtn.disabled = !ready;
+          savePlistBtn.disabled = !ready;
+        }
+
+        function drawAtlas() {
+          const ctx = atlasCanvas.getContext('2d');
+          updateToolbarExportButtons();
+          if (!state.image) {
+            atlasCanvas.width = 0; emptyState.style.display = 'flex';
+            atlasCanvas.style.display = 'none';
+            atlasZoomToolbar.classList.add('hidden');
+            atlasZoomToolbar.classList.remove('flex');
+            state._atlasViewInitialized = false;
+            return;
+          }
+          emptyState.style.display = 'none';
+          atlasCanvas.style.display = 'block';
+          atlasZoomToolbar.classList.remove('hidden');
+          atlasZoomToolbar.classList.add('flex');
+          atlasCanvas.width = state.image.width;
+          atlasCanvas.height = state.image.height;
+          canvasSize.textContent = `${state.image.width} x ${state.image.height}`;
+          ctx.drawImage(state.image, 0, 0);
+          if (!state._atlasViewInitialized) {
+            state._atlasViewInitialized = true;
+            requestAnimationFrame(fitAtlasToView);
+          }
+          applyAtlasViewTransform();
+
+          if (!state.plist) return;
+
+          const names = Object.keys(state.plist.frames);
+          const conflictFrames = getConflictFrameNames();
+          drawConflictZones(ctx);
+
+          names.forEach(name => {
+            if (name === state.activeFrame) return;
+            const r = getFrameRectInImage(name);
+            if (!r) return;
+            const conflict = conflictFrames.has(name);
+            ctx.setLineDash(conflict ? [6, 4] : [4, 3]);
+            ctx.strokeStyle = conflict ? 'rgba(248, 113, 113, 0.95)' : 'rgba(34, 211, 238, 0.9)';
+            ctx.lineWidth = conflict ? 3.5 : 2.5;
+            ctx.strokeRect(r.x, r.y, r.width, r.height);
+          });
+
+          if (state.activeFrame) {
+            const r = getFrameRectInImage(state.activeFrame);
+            if (r) {
+              const conflict = conflictFrames.has(state.activeFrame);
+              ctx.setLineDash(conflict ? [6, 4] : []);
+              ctx.strokeStyle = conflict ? '#f87171' : '#8b5cf6';
+              ctx.lineWidth = 4;
+              ctx.shadowBlur = 10;
+              ctx.shadowColor = conflict ? '#f87171' : '#8b5cf6';
+              ctx.strokeRect(r.x, r.y, r.width, r.height);
+              ctx.shadowBlur = 0;
+            }
+          }
+        }
+
+        function syncPreviewControls() {
+          previewSaveBtn.disabled = !(state.activeFrame && state.plist && state.image);
+        }
+
+        function savePreviewFrame() {
+          if (!state.activeFrame || !state.image || !state.plist) return;
+          const f = state.plist.frames[state.activeFrame];
+          const out = getSpriteOutputSize(f);
+          const off = document.createElement('canvas');
+          off.width = out.width;
+          off.height = out.height;
+          const ctx = off.getContext('2d');
+          ctx.clearRect(0, 0, out.width, out.height);
+          drawSpriteToContext(ctx, state.image, f, out.width, out.height);
+          const fileName = state.activeFrame.includes('.') ? state.activeFrame : state.activeFrame + '.png';
+          off.toBlob((blob) => {
+            if (blob) downloadBlobAsFile(fileName, blob);
+          }, 'image/png');
+        }
+
+        function drawPreview() {
+          if (!state.activeFrame || !state.image) {
+            previewWrap.classList.add('hidden');
+            syncPreviewControls();
+            return;
+          }
+          const f = state.plist.frames[state.activeFrame];
+          const out = getSpriteOutputSize(f);
+          previewCanvas.width = out.width;
+          previewCanvas.height = out.height;
+          const ctx = previewCanvas.getContext('2d');
+          ctx.clearRect(0, 0, out.width, out.height);
+          drawSpriteToContext(ctx, state.image, f, out.width, out.height);
+          previewWrap.classList.remove('hidden');
+          activeFrameName.textContent = state.activeFrame;
+          syncPreviewControls();
+        }
+
+        function renderFrameInfo() {
+          if (!state.activeFrame) { frameInfoEl.classList.add('hidden'); return; }
+          const f = state.plist.frames[state.activeFrame];
+          const r = getFrameRectInImage(state.activeFrame);
+          const out = getSpriteOutputSize(f);
+          const sizeW = out.width;
+          const sizeH = out.height;
+
+          const rows = [];
+          rows.push(`
+          <div class="p-3 flex items-center justify-between hover:bg-white/5 transition-colors">
+            <div class="flex items-center gap-2 text-slate-500">
+              <i data-lucide="move" class="w-3 h-3"></i>
+              <span>Pos</span>
+            </div>
+            <span class="text-slate-300">${r.x}, ${r.y}</span>
+          </div>
+        `);
+          rows.push(`
+          <div class="p-3 flex items-center justify-between hover:bg-white/5 transition-colors">
+            <div class="flex items-center gap-2 text-slate-500">
+              <i data-lucide="maximize" class="w-3 h-3"></i>
+              <span>Size</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-slate-300">${sizeW} x ${sizeH}</span>
+              <button id="sizeSwapBtn" class="btn-secondary px-2 py-1 text-[10px]">
+                <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                <span>Swap</span>
+              </button>
+            </div>
+          </div>
+        `);
+          if (f.plistFormat === 'cocos2d' && f.rotated) {
+            const uncertain = isPackModeUncertain(f);
+            rows.push(`
+          <div class="p-3 flex flex-col gap-2 hover:bg-white/5 transition-colors ${uncertain ? 'bg-amber-500/10' : ''}">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2 text-slate-500">
+                <i data-lucide="layout-grid" class="w-3 h-3"></i>
+                <span>Atlas layout</span>
+              </div>
+              <span class="text-[10px] font-mono ${uncertain ? 'text-amber-400' : 'text-slate-400'}">${getPackModeLabel(f)}</span>
+            </div>
+            <button id="cyclePackModeBtn" class="btn-secondary w-full justify-center text-[11px] py-2">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>Toggle layout (direct ↔ swapped)</span>
+            </button>
+            ${uncertain ? '<p class="text-[10px] text-amber-400/90">Overlap/orientation unclear — set layout then Save plist.</p>' : ''}
+          </div>
+        `);
+          }
+
+          const overlaps = getOverlappingFrameNames(state.activeFrame);
+          if (overlaps.length) {
+            const ref = overlaps[0];
+            rows.push(`
+          <div class="p-3 flex flex-col gap-2 bg-red-500/10 border border-red-500/20 rounded-lg mx-2 mb-2">
+            <p class="text-[11px] text-red-300">Atlas overlap with: ${overlaps.join(', ')}</p>
+            <p class="text-[10px] text-slate-400">Same texture cell — frame/size must match. Fix the reference frame first, then align others.</p>
+            <button id="alignAtlasBtn" class="btn-secondary w-full justify-center text-[11px] py-2">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+              <span>Copy atlas rect from ${ref}</span>
+            </button>
+          </div>
+        `);
+          }
+
+          frameInfoItems.innerHTML = rows.join('');
+          lucide.createIcons();
+
+          frameInfoItems.querySelector('#alignAtlasBtn')?.addEventListener('click', () => {
+            const others = getOverlappingFrameNames(state.activeFrame);
+            if (!others.length) return;
+            alignFrameToReference(state.activeFrame, others[0]);
+            renderFrameInfo(); drawAtlas(); drawPreview(); renderFrameList(frameSearch.value);
+          });
+          frameInfoItems.querySelector('#cyclePackModeBtn')?.addEventListener('click', () => {
+            cyclePackMode(f);
+            renderFrameInfo(); drawAtlas(); drawPreview(); renderFrameList(frameSearch.value);
+          });
+          frameInfoItems.querySelector('#sizeSwapBtn')?.addEventListener('click', () => {
+            const w = f.frame?.width ?? r.width;
+            const h = f.frame?.height ?? r.height;
+            if (f.frame) {
+              f.frame.width = h;
+              f.frame.height = w;
+            }
+            renderFrameInfo(); drawAtlas(); drawPreview();
+          });
+          frameInfoEl.classList.remove('hidden');
+        }
+
+        function renderFrameList(filter = '') {
+          const names = state.plist ? Object.keys(state.plist.frames).sort() : [];
+          const filtered = names.filter(n => n.toLowerCase().includes(filter.toLowerCase()));
+          frameCount.textContent = names.length;
+
+          frameList.innerHTML = filtered.length ? '' : '<div class="p-8 text-center text-xs text-slate-600">No frames</div>';
+          filtered.forEach(name => {
+            const el = document.createElement('div');
+            const ff = state.plist.frames[name];
+            const warn = isPackModeUncertain(ff) ? '<span class="frame-pack-warn" title="Uncertain atlas layout">?</span>' : '';
+            const overlap = getOverlappingFrameNames(name).length ? '<span class="frame-overlap-warn" title="Overlapping atlas rect">!</span>' : '';
+            el.className = `frame-item ${state.activeFrame === name ? 'active' : ''}`;
+            el.innerHTML = `<i data-lucide="file" class="w-3.5 h-3.5"></i>${warn}${overlap}<span class="truncate">${name}</span>`;
+            el.onclick = () => {
+              state.activeFrame = name;
+              syncAnimIndexToActiveFrame();
+              renderFrameList(frameSearch.value); drawAtlas(); drawPreview(); renderFrameInfo(); updateAnimTimeline();
+            };
+            frameList.appendChild(el);
+          });
+          lucide.createIcons();
+        }
+
+        async function renderFramePngBlob(name) {
+          const f = state.plist.frames[name];
+          const out = getSpriteOutputSize(f);
+          const offCanvas = document.createElement('canvas');
+          const offCtx = offCanvas.getContext('2d');
+          offCanvas.width = out.width;
+          offCanvas.height = out.height;
+          offCtx.clearRect(0, 0, out.width, out.height);
+          drawSpriteToContext(offCtx, state.image, f, out.width, out.height);
+          return new Promise(resolve => offCanvas.toBlob(resolve, 'image/png'));
+        }
+
+        async function exportAllZip() {
+          if (!hasExportData() || typeof JSZip === 'undefined') return false;
+          const names = Object.keys(state.plist.frames);
+          const total = names.length;
+          const zip = new JSZip();
+          exportModal.classList.add('active');
+          let count = 0;
+          for (const name of names) {
+            const blob = await renderFramePngBlob(name);
+            const fileName = name.includes('.') ? name : name + '.png';
+            zip.file(fileName, blob);
+            count++;
+            const percent = Math.round((count / total) * 100);
+            exportProgressBar.style.width = percent + '%';
+            exportPercent.textContent = percent + '%';
+            exportProgressText.textContent = `Packing ${count}/${total}...`;
+          }
+          exportProgressText.textContent = 'Compressing ZIP...';
+          const base = getSaveFileNames().imageFile.replace(/\.[^.]+$/i, '') || 'atlas';
+          const zipBlob = await zip.generateAsync(
+            { type: 'blob' },
+            (meta) => {
+              const p = Math.round(meta.percent);
+              exportPercent.textContent = p + '%';
+              exportProgressBar.style.width = p + '%';
+            }
+          );
+          downloadBlobAsFile(base + '_frames.zip', zipBlob);
+          exportModal.classList.remove('active');
+          alert(`Downloaded ${base}_frames.zip (${total} PNGs).`);
+          return true;
+        }
+
+        async function exportAllToFolder() {
+          if (!window.showDirectoryPicker) return false;
+          const dirHandle = await window.showDirectoryPicker();
+          exportModal.classList.add('active');
+          const names = Object.keys(state.plist.frames);
+          const total = names.length;
+          let count = 0;
+          for (const name of names) {
+            const blob = await renderFramePngBlob(name);
+            const fileName = name.includes('.') ? name : name + '.png';
+            const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+            const writable = await fileHandle.createWritable();
+            await writable.write(blob);
+            await writable.close();
+            count++;
+            const percent = Math.round((count / total) * 100);
+            exportProgressBar.style.width = percent + '%';
+            exportPercent.textContent = percent + '%';
+            exportProgressText.textContent = `Saving ${count}/${total}...`;
+          }
+          setTimeout(() => {
+            exportModal.classList.remove('active');
+            alert(`Exported ${total} images to folder.`);
+          }, 400);
+          return true;
+        }
+
+        async function exportAll() {
+          if (!hasExportData()) return;
+          try {
+            if (typeof JSZip !== 'undefined') {
+              await exportAllZip();
+              return;
+            }
+            await exportAllToFolder();
+          } catch (err) {
+            exportModal.classList.remove('active');
+            if (err.name === 'AbortError') return;
+            try {
+              await exportAllToFolder();
+            } catch (err2) {
+              if (err2.name !== 'AbortError') alert('Export failed: ' + err2.message);
+            }
+          }
+        }
+
+        function isExportRotated(f) {
+          if (f.plistFormat === 'format3') return !!f.rotated;
+          if (!f.rotated) return false;
+          return getPlistRotatedForSave(f);
+        }
+
+        function getTrimmedSize(f) {
+          const atlas = getAtlasRect(f);
+          if (f.plistFormat === 'format3') {
+            return {
+              w: f.sourceSize?.width ?? atlas?.width ?? 0,
+              h: f.sourceSize?.height ?? atlas?.height ?? 0
+            };
+          }
+          return { w: f.frame.width, h: f.frame.height };
+        }
+
+        function frameToGameAtlasEntry(name, f) {
+          const atlas = getAtlasRect(f);
+          if (!atlas) return null;
+          const trim = getTrimmedSize(f);
+          const sourceW = f.sourceSize?.width || trim.w;
+          const sourceH = f.sourceSize?.height || trim.h;
+          const ox = f.offset?.x ?? 0;
+          const oy = f.offset?.y ?? 0;
+          const rotated = isExportRotated(f);
+          const trimmed = trim.w !== sourceW || trim.h !== sourceH || ox !== 0 || oy !== 0;
+          return {
+            frame: { x: atlas.x, y: atlas.y, w: atlas.width, h: atlas.height },
+            rotated,
+            trimmed,
+            spriteSourceSize: {
+              x: Math.round((sourceW - trim.w) / 2 + ox),
+              y: Math.round((sourceH - trim.h) / 2 - oy),
+              w: trim.w,
+              h: trim.h
+            },
+            sourceSize: { w: sourceW, h: sourceH }
+          };
+        }
+
+        function detectSpriteAnimations(frameNames) {
+          const groups = {};
+          frameNames.forEach(name => {
+            const m = name.match(/^(.+?)(\d+)(\.[^.]*)?$/);
+            if (!m) return;
+            const prefix = m[1];
+            if (!groups[prefix]) groups[prefix] = [];
+            groups[prefix].push({ name, num: parseInt(m[2], 10) });
+          });
+          const animations = {};
+          Object.keys(groups).forEach(prefix => {
+            const items = groups[prefix].sort((a, b) => a.num - b.num);
+            if (items.length < 2) return;
+            const animKey = prefix.replace(/_+$/, '') || prefix;
+            animations[animKey] = items.map(i => i.name);
+          });
+          return animations;
+        }
+
+        function buildPixiPhaserAtlasJson() {
+          const { imageFile } = getSaveFileNames();
+          const w = state.image?.width ?? 0;
+          const h = state.image?.height ?? 0;
+          const frameNames = Object.keys(state.plist.frames).sort();
+          const frames = {};
+          frameNames.forEach(name => {
+            const entry = frameToGameAtlasEntry(name, state.plist.frames[name]);
+            if (!entry) return;
+            frames[name] = {
+              frame: entry.frame,
+              rotated: entry.rotated,
+              trimmed: entry.trimmed,
+              spriteSourceSize: entry.spriteSourceSize,
+              sourceSize: entry.sourceSize
+            };
+          });
+          const atlas = {
+            frames,
+            meta: {
+              app: 'SpriteMaster',
+              version: '1.0',
+              image: imageFile,
+              format: 'RGBA8888',
+              size: { w, h },
+              scale: '1'
+            }
+          };
+          const animations = detectSpriteAnimations(frameNames);
+          if (Object.keys(animations).length) atlas.animations = animations;
+          return atlas;
+        }
+
+        function exportGameJsonDownload() {
+          const atlas = buildPixiPhaserAtlasJson();
+          const base = getSaveFileNames().imageFile.replace(/\.[^.]+$/i, '');
+          const jsonName = base + '.json';
+          const blob = new Blob([JSON.stringify(atlas, null, 2)], { type: 'application/json' });
+          downloadBlobAsFile(jsonName, blob);
+          return { jsonName, base, atlas };
+        }
+
+        function buildPlistFromFrames(frames, textureW, textureH) {
+          const escapePlist = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          let framesXml = '';
+          for (const key of Object.keys(frames)) {
+            const f = frames[key];
+            const frame = frameToPlistSave(f);
+            const x = frame.x != null ? frame.x : 0;
+            const y = frame.y != null ? frame.y : 0;
+            const w = frame.width != null ? frame.width : 0;
+            const h = frame.height != null ? frame.height : 0;
+            const rotated = frame.rotated;
+            const ow = (f.sourceSize && f.sourceSize.width) || w;
+            const oh = (f.sourceSize && f.sourceSize.height) || h;
+            const ox = (f.offset && f.offset.x != null) ? f.offset.x : 0;
+            const oy = (f.offset && f.offset.y != null) ? f.offset.y : 0;
+            framesXml += '\t\t<key>' + escapePlist(key) + '</key>\n\t\t<dict>\n';
+            framesXml += '\t\t\t<key>frame</key><string>{{' + x + ',' + y + '},{' + w + ',' + h + '}}</string>\n';
+            framesXml += '\t\t\t<key>offset</key><string>{' + ox + ',' + oy + '}</string>\n';
+            framesXml += '\t\t\t<key>rotated</key>' + (rotated ? '<true/>' : '<false/>') + '\n';
+            framesXml += '\t\t\t<key>sourceColorRect</key><string>{{0,0},{' + ow + ',' + oh + '}}</string>\n';
+            framesXml += '\t\t\t<key>sourceSize</key><string>{' + ow + ',' + oh + '}</string>\n';
+            framesXml += '\t\t</dict>\n';
+          }
+          return '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n\t<key>frames</key>\n\t<dict>\n' + framesXml + '\t</dict>\n\t<key>metadata</key>\n\t<dict>\n\t\t<key>size</key><string>{' + textureW + ',' + textureH + '}</string>\n\t</dict>\n</dict>\n</plist>';
+        }
+
+        function getSaveFileNames() {
+          const plistFile = state.plistName
+            ? state.plistName.replace(/\.xml$/i, '.plist')
+            : 'atlas.plist';
+          let imageFile = 'atlas.png';
+          let imageMime = 'image/png';
+          if (state.imageName) {
+            const extMatch = state.imageName.match(/\.([^.]+)$/i);
+            const ext = extMatch ? extMatch[1].toLowerCase() : 'png';
+            imageFile = state.imageName.replace(/\.[^.]+$/i, '') + '.' + ext;
+            imageMime = (ext === 'jpg' || ext === 'jpeg') ? 'image/jpeg'
+              : ext === 'webp' ? 'image/webp' : 'image/png';
+          }
+          return { plistFile, imageFile, imageMime };
+        }
+
+        function downloadBlobAsFile(filename, blob) {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        function buildPlistContent() {
+          const w = state.image ? state.image.width : 0;
+          const h = state.image ? state.image.height : 0;
+          return buildPlistFromFrames(state.plist.frames, w, h);
+        }
+
+        function savePlistDownload() {
+          const { plistFile } = getSaveFileNames();
+          const blob = new Blob([buildPlistContent()], { type: 'application/xml;charset=utf-8' });
+          downloadBlobAsFile(plistFile, blob);
+          return plistFile;
+        }
+
+        function loadPlistFile(file) {
+          const reader = new FileReader();
+          reader.onload = () => {
+            state.plist = parsePlistXml(reader.result);
+            state.plistName = file.name || null;
+            state.activeFrame = null;
+            state._atlasViewInitialized = false;
+            stopAnimation();
+            hideBanner();
+            updateToolbarExportButtons();
+            if (state.image) {
+              detectAllPackModes();
+              validateTextureSize();
+            }
+            renderFrameList();
+            drawAtlas();
+            updateAnimationFrames();
+            updateMeta();
+          };
+          reader.readAsText(file);
+        }
+
+        function loadImageFile(file) {
+          const img = new Image();
+          img.onload = () => {
+            state.image = img;
+            state.imageName = file.name || null;
+            state._atlasViewInitialized = false;
+            updateToolbarExportButtons();
+            if (state.plist) {
+              detectAllPackModes();
+              validateTextureSize();
+            }
+            drawAtlas();
+            drawPreview();
+            if (state.activeFrame) renderFrameInfo();
+            renderFrameList(frameSearch.value);
+            updateMeta();
+          };
+          img.src = URL.createObjectURL(file);
+        }
+
+        function updateMeta() {
+          const parts = [];
+          if (state.plistName) parts.push(state.plistName);
+          if (state.imageName) parts.push(state.imageName);
+          if (state.plist) parts.push(Object.keys(state.plist.frames).length + ' frames');
+          meta.textContent = parts.join(' · ') || '';
+        }
+
+        function onFiles(files) {
+          const { plists, images } = collectDroppedFiles(files);
+          if (!plists.length && !images.length) return;
+          const { plist, image, warning } = pairPlistAndImage(plists, images);
+          hideBanner();
+          if (plist) loadPlistFile(plist);
+          if (image) loadImageFile(image);
+          else if (!plist && images.length) loadImageFile(images[0]);
+          if (warning) showBanner(warning, !image && !!plist);
+        }
+
+        function getAnimationGroups() {
+          if (!state.plist) return {};
+          return detectSpriteAnimations(Object.keys(state.plist.frames).sort());
+        }
+
+        function populateAnimGroupSelect() {
+          if (!state.plist) {
+            animGroupSelect.innerHTML = '';
+            return;
+          }
+          const groups = getAnimationGroups();
+          const keys = Object.keys(groups).sort();
+          const prev = state.animGroupKey;
+          const options = [{ value: '__all__', label: 'All frames' }];
+          keys.forEach(k => {
+            options.push({ value: k, label: `${k} (${groups[k].length})` });
+          });
+          animGroupSelect.innerHTML = options.map(o =>
+            `<option value="${o.value}">${o.label}</option>`
+          ).join('');
+          const defaultKey = keys.length ? keys[0] : '__all__';
+          const keep = options.some(o => o.value === prev) ? prev : defaultKey;
+          state.animGroupKey = keep;
+          animGroupSelect.value = keep;
+        }
+
+        function resolveAnimFrameNames() {
+          if (!state.plist) return [];
+          const all = Object.keys(state.plist.frames).sort();
+          if (state.animGroupKey === '__all__') return all;
+          const groups = getAnimationGroups();
+          const list = groups[state.animGroupKey];
+          return list && list.length ? list : all;
+        }
+
+        function updateAnimationFrames() {
+          if (!state.plist) {
+            state.animFrames = [];
+            animationWrap.classList.add('hidden');
+            return;
+          }
+          populateAnimGroupSelect();
+          state.animFrames = resolveAnimFrameNames();
+          if (state.animFrames.length > 1) {
+            animationWrap.classList.remove('hidden');
+            syncAnimIndexToActiveFrame();
+            updateAnimTimeline();
+          } else {
+            animationWrap.classList.add('hidden');
+            stopAnimation();
+          }
+        }
+
+        function toggleAnimation() {
+          if (state.isPlaying) stopAnimation(); else startAnimation();
+        }
+
+        function startAnimation() {
+          if (state.animFrames.length < 2) return;
+          state.isPlaying = true;
+          animPlayBtn.innerHTML = '<i data-lucide="pause" class="w-4 h-4"></i><span>Pause</span>';
+          lucide.createIcons();
+          playNextFrame();
+        }
+
+        function stopAnimation() {
+          state.isPlaying = false;
+          if (state.animTimer) clearTimeout(state.animTimer);
+          animPlayBtn.innerHTML = '<i data-lucide="play" class="w-4 h-4"></i><span>Play</span>';
+          lucide.createIcons();
+        }
+
+        function playNextFrame() {
+          if (!state.isPlaying) return;
+          setActiveFrameByIndex(state.currentAnimIndex + 1, true);
+          state.animTimer = setTimeout(playNextFrame, 1000 / state.fps);
+        }
+
+        function updateAnimTimeline() {
+          const count = state.animFrames.length;
+          const current = state.currentAnimIndex + 1;
+          animFrameIndex.textContent = `${current} / ${count}`;
+          animProgressBar.style.width = `${(current / count) * 100}%`;
+        }
+
+        function syncAnimIndexToActiveFrame() {
+          if (!state.activeFrame || !state.animFrames.length) {
+            state.currentAnimIndex = 0;
+            return;
+          }
+          const idx = state.animFrames.indexOf(state.activeFrame);
+          state.currentAnimIndex = idx >= 0 ? idx : 0;
+        }
+
+        function highlightActiveFrameInList() {
+          const items = frameList.querySelectorAll('.frame-item');
+          items.forEach(item => {
+            if (item.querySelector('span').textContent === state.activeFrame) {
+              item.classList.add('active');
+              item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            } else {
+              item.classList.remove('active');
+            }
+          });
+        }
+
+        function setActiveFrameByIndex(index, fromAnimation = false) {
+          if (!state.animFrames.length) return;
+          let nextIndex = index;
+          if (nextIndex < 0) nextIndex = 0;
+          if (nextIndex >= state.animFrames.length) {
+            if (fromAnimation) {
+              nextIndex = 0;
+            } else {
+              nextIndex = state.animFrames.length - 1;
+            }
+          }
+          state.currentAnimIndex = nextIndex;
+          state.activeFrame = state.animFrames[state.currentAnimIndex];
+          drawAtlas(); drawPreview(); renderFrameInfo(); updateAnimTimeline();
+          highlightActiveFrameInList();
+        }
+
+        previewSaveBtn.onclick = savePreviewFrame;
+
+        exportAllBtn.onclick = exportAll;
+        exportGameJsonBtn.onclick = () => {
+          if (!hasExportData()) return;
+          const { jsonName, base, atlas } = exportGameJsonDownload();
+          const { imageFile } = getSaveFileNames();
+          const animKeys = Object.keys(atlas.animations || {});
+          let msg = 'Downloaded: ' + jsonName + '\nImage: ' + imageFile + ' (same folder as JSON)\n\n';
+          msg += 'Phaser 3:\nthis.load.atlas("' + base + '", "' + imageFile + '", "' + jsonName + '");\n';
+          if (animKeys.length) {
+            const k = animKeys[0];
+            const m = k.match(/^(.*?)(\d+)$/);
+            if (m) {
+              const nums = atlas.animations[k].map(n => parseInt(n.match(/(\d+)/)?.[1] || '0', 10));
+              msg += 'this.anims.create({ key: "' + k + '", frames: this.anims.generateFrameNames("' + base + '", { prefix: "' + m[1] + '", start: ' + Math.min(...nums) + ', end: ' + Math.max(...nums) + ', zeroPad: ' + String(m[2]).length + ' }), frameRate: 12, repeat: -1 });\n';
+            }
+          }
+          msg += '\nPixiJS:\nawait Assets.load({ alias: "' + base + '", src: "' + jsonName + '" });\n';
+          if (animKeys.length) msg += '// animations.' + animKeys[0] + ' in sheet.animations\n';
+          alert(msg);
+        };
+        savePlistBtn.onclick = () => {
+          if (!hasExportData()) return;
+          const name = savePlistDownload();
+          alert('Downloaded: ' + name + '\n\nReplace the plist in your project folder (e.g. test/' + name + ').');
+        };
+        animPlayBtn.onclick = toggleAnimation;
+        animFirstBtn.onclick = () => { stopAnimation(); setActiveFrameByIndex(0); };
+        animPrevBtn.onclick = () => { stopAnimation(); setActiveFrameByIndex(state.currentAnimIndex - 1); };
+        animNextBtn.onclick = () => { stopAnimation(); setActiveFrameByIndex(state.currentAnimIndex + 1); };
+        animLastBtn.onclick = () => { stopAnimation(); setActiveFrameByIndex(state.animFrames.length - 1); };
+        fpsRange.oninput = (e) => {
+          state.fps = parseInt(e.target.value);
+          fpsValue.textContent = `${state.fps} FPS`;
+        };
+        frameSearch.oninput = (e) => {
+          renderFrameList(e.target.value);
+        };
+
+        animGroupSelect.onchange = () => {
+          state.animGroupKey = animGroupSelect.value;
+          stopAnimation();
+          updateAnimationFrames();
+          if (state.activeFrame && !state.animFrames.includes(state.activeFrame)) {
+            setActiveFrameByIndex(0);
+          } else {
+            syncAnimIndexToActiveFrame();
+            updateAnimTimeline();
+          }
+        };
+
+        document.addEventListener('keydown', (e) => {
+          if (isTypingTarget(document.activeElement)) return;
+          if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            frameSearch.focus();
+            frameSearch.select();
+            return;
+          }
+          if (!state.plist) return;
+          if (e.key === ' ' && state.animFrames.length > 1) {
+            e.preventDefault();
+            toggleAnimation();
+            return;
+          }
+          if (e.key === 'ArrowLeft' && state.animFrames.length) {
+            e.preventDefault();
+            stopAnimation();
+            setActiveFrameByIndex(state.currentAnimIndex - 1);
+            return;
+          }
+          if (e.key === 'ArrowRight' && state.animFrames.length) {
+            e.preventDefault();
+            stopAnimation();
+            setActiveFrameByIndex(state.currentAnimIndex + 1);
+          }
+        });
+
+        atlasFitBtn.onclick = fitAtlasToView;
+        atlasZoom100Btn.onclick = () => {
+          state.atlasView.zoom = 1;
+          state.atlasView.panX = 20;
+          state.atlasView.panY = 20;
+          applyAtlasViewTransform();
+        };
+        atlasZoomInBtn.onclick = () => setAtlasZoom(state.atlasView.zoom * 1.2);
+        atlasZoomOutBtn.onclick = () => setAtlasZoom(state.atlasView.zoom / 1.2);
+
+        atlasViewport.addEventListener('wheel', (e) => {
+          if (!state.image) return;
+          e.preventDefault();
+          const rect = atlasViewport.getBoundingClientRect();
+          const ax = e.clientX - rect.left;
+          const ay = e.clientY - rect.top;
+          const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+          setAtlasZoom(state.atlasView.zoom * factor, ax, ay);
+        }, { passive: false });
+
+        atlasViewport.addEventListener('mousedown', (e) => {
+          if (!state.image) return;
+          if (e.button !== 0 && e.button !== 1) return;
+          state.atlasPanning = true;
+          state.atlasSuppressClick = false;
+          state.atlasPanStart = { x: e.clientX, y: e.clientY, panX: state.atlasView.panX, panY: state.atlasView.panY };
+          atlasViewport.classList.add('is-panning');
+        });
+
+        window.addEventListener('mousemove', (e) => {
+          if (!state.atlasPanning || !state.atlasPanStart) return;
+          const dx = e.clientX - state.atlasPanStart.x;
+          const dy = e.clientY - state.atlasPanStart.y;
+          if (Math.abs(dx) + Math.abs(dy) > 4) state.atlasSuppressClick = true;
+          state.atlasView.panX = state.atlasPanStart.panX + dx;
+          state.atlasView.panY = state.atlasPanStart.panY + dy;
+          applyAtlasViewTransform();
+        });
+
+        window.addEventListener('mouseup', () => {
+          state.atlasPanning = false;
+          state.atlasPanStart = null;
+          atlasViewport.classList.remove('is-panning');
+        });
+
+        document.body.ondragover = (e) => { e.preventDefault(); dropZone.classList.remove('hidden'); };
+        document.body.ondragleave = (e) => { if (!e.relatedTarget) dropZone.classList.add('hidden'); };
+        document.body.ondrop = (e) => { e.preventDefault(); dropZone.classList.add('hidden'); onFiles(e.dataTransfer.files); };
+
+        atlasCanvas.onmousemove = (e) => {
+          if (!state.image || !state.plist) { atlasCanvas.style.cursor = 'default'; return; }
+          const pt = getAtlasPointerOnCanvas(e);
+          if (!pt) return;
+          const x = pt.x, y = pt.y;
+          let hit = false;
+          Object.keys(state.plist.frames).some(name => {
+            const r = getFrameRectInImage(name);
+            if (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) { hit = true; return true; }
+            return false;
+          });
+          atlasCanvas.style.cursor = hit ? 'pointer' : 'default';
+        };
+        atlasCanvas.onclick = (e) => {
+          if (!state.image || !state.plist) return;
+          if (state.atlasSuppressClick) {
+            state.atlasSuppressClick = false;
+            return;
+          }
+          const pt = getAtlasPointerOnCanvas(e);
+          if (!pt) return;
+          const x = pt.x, y = pt.y;
+          let found = null, minArea = Infinity;
+          Object.keys(state.plist.frames).forEach(name => {
+            const r = getFrameRectInImage(name);
+            if (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height) {
+              const area = r.width * r.height;
+              if (area < minArea) { minArea = area; found = name; }
+            }
+          });
+          if (found) { state.activeFrame = found; renderFrameList(frameSearch.value); drawAtlas(); drawPreview(); renderFrameInfo(); }
+        };
+
+        updateToolbarExportButtons();
+        syncPreviewControls();
+        lucide.createIcons();
+      })();
+  </script>
+</body>
+
+</html>
