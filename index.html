@@ -175,6 +175,12 @@
       image-rendering: crisp-edges;
     }
 
+    /* Preview: 1 CSS pixel per canvas pixel (no max-w-full stretch) */
+    .preview-canvas-1-1 {
+      max-width: none !important;
+      max-height: none !important;
+    }
+
     #atlasViewport {
       position: relative;
       min-height: 500px;
@@ -230,6 +236,79 @@
     #exportModal.active {
       display: flex;
     }
+
+    .toast-stack {
+      position: fixed;
+      bottom: 1.25rem;
+      right: 1.25rem;
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      pointer-events: none;
+      max-width: min(28rem, calc(100vw - 2rem));
+    }
+
+    .toast {
+      pointer-events: auto;
+      padding: 0.75rem 1rem;
+      border-radius: 0.5rem;
+      background: rgba(30, 41, 59, 0.95);
+      border: 1px solid #334155;
+      color: #e2e8f0;
+      font-size: 0.8125rem;
+      line-height: 1.45;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      animation: toast-in 0.25s ease;
+    }
+
+    .toast.toast-out {
+      animation: toast-out 0.2s ease forwards;
+    }
+
+    .toast-success {
+      border-left: 3px solid #22c55e;
+    }
+
+    .toast-error {
+      border-left: 3px solid #f87171;
+    }
+
+    .toast-info {
+      border-left: 3px solid #8b5cf6;
+    }
+
+    .toast-multiline {
+      white-space: pre-wrap;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.6875rem;
+      max-height: min(40vh, 16rem);
+      overflow-y: auto;
+    }
+
+    @keyframes toast-in {
+      from {
+        opacity: 0;
+        transform: translateX(1rem);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    @keyframes toast-out {
+      from {
+        opacity: 1;
+        transform: translateX(0);
+      }
+
+      to {
+        opacity: 0;
+        transform: translateX(1rem);
+      }
+    }
   </style>
 </head>
 
@@ -246,7 +325,16 @@
       </div>
     </div>
 
-    <div class="flex items-center gap-4">
+    <div class="flex items-center gap-4 flex-wrap justify-end">
+      <div id="format3OutputModeWrap" class="hidden items-center gap-2 text-[11px]">
+        <span class="text-slate-500 whitespace-nowrap">Export / preview</span>
+        <select id="format3OutputMode"
+          class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-200 text-[11px] focus:outline-none focus:ring-2 focus:ring-violet-500/50"
+          title="Format 3 plist: trimmed spriteSize vs full spriteSourceSize canvas">
+          <option value="trimmed">spriteSize (trimmed)</option>
+          <option value="source">spriteSourceSize</option>
+        </select>
+      </div>
       <button id="exportAllBtn" class="btn-primary" disabled title="Download all frames as a ZIP file">
         <i data-lucide="download" class="w-4 h-4"></i>
         <span>Export ZIP</span>
@@ -350,12 +438,12 @@
               </button>
             </div>
             <div class="card p-4 flex flex-col items-center gap-4 bg-slate-900/50">
-              <div
-                class="w-full aspect-square bg-slate-950 rounded-lg flex items-center justify-center overflow-auto border border-slate-800 p-4 relative">
+              <div id="previewViewport"
+                class="w-full aspect-square bg-slate-950 rounded-lg flex items-center justify-center overflow-hidden border border-slate-800 p-4 relative">
                 <div
                   class="absolute inset-0 bg-[radial-gradient(#334155_1px,transparent_1px)] [background-size:16px_16px] opacity-10">
                 </div>
-                <canvas id="previewCanvas" class="relative z-10 max-w-full h-auto shadow-2xl"></canvas>
+                <canvas id="previewCanvas" class="relative z-10 block shadow-2xl preview-canvas-1-1"></canvas>
               </div>
               <p id="activeFrameName"
                 class="text-[10px] font-mono font-bold text-violet-400 bg-violet-500/10 px-3 py-1 rounded-full truncate max-w-full">
@@ -469,10 +557,33 @@
     </div>
   </div>
 
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
   <script>
       (function () {
         'use strict';
         lucide.createIcons();
+
+        const toastStack = document.getElementById('toastStack');
+
+        function showToast(message, options = {}) {
+          const type = options.type || 'success';
+          const duration = options.duration ?? (options.multiline ? 12000 : 4000);
+          const el = document.createElement('div');
+          el.className = 'toast toast-' + type + (options.multiline ? ' toast-multiline' : '');
+          el.textContent = message;
+          toastStack.appendChild(el);
+          const dismiss = () => {
+            if (!el.parentNode) return;
+            el.classList.add('toast-out');
+            el.addEventListener('animationend', () => el.remove(), { once: true });
+          };
+          const timer = setTimeout(dismiss, duration);
+          el.addEventListener('click', () => {
+            clearTimeout(timer);
+            dismiss();
+          });
+        }
 
         const frameList = document.getElementById('frameList');
         const frameInfoEl = document.getElementById('frameInfo');
@@ -480,6 +591,7 @@
         const atlasCanvas = document.getElementById('atlasCanvas');
         const previewCanvas = document.getElementById('previewCanvas');
         const previewWrap = document.getElementById('previewWrap');
+        const previewViewport = document.getElementById('previewViewport');
         const previewSaveBtn = document.getElementById('previewSaveBtn');
         const frameSearch = document.getElementById('frameSearch');
         const frameCount = document.getElementById('frameCount');
@@ -517,6 +629,8 @@
         const atlasZoom100Btn = document.getElementById('atlasZoom100Btn');
         const atlasZoomInBtn = document.getElementById('atlasZoomInBtn');
         const atlasZoomOutBtn = document.getElementById('atlasZoomOutBtn');
+        const format3OutputModeWrap = document.getElementById('format3OutputModeWrap');
+        const format3OutputModeSelect = document.getElementById('format3OutputMode');
 
         let state = {
           plist: null,
@@ -533,7 +647,8 @@
           atlasView: { zoom: 1, panX: 0, panY: 0 },
           atlasPanning: false,
           atlasPanStart: null,
-          atlasSuppressClick: false
+          atlasSuppressClick: false,
+          format3OutputMode: 'trimmed'
         };
 
         function parseRect(str) {
@@ -567,7 +682,7 @@
             rotated,
             plistFormat: textureRectStr ? 'format3' : 'cocos2d',
             sourceColorRect: parseRect(sourceColorStr) || (spriteSize ? { x: 0, y: 0, width: spriteSize.width, height: spriteSize.height } : null),
-            sourceSize: parseRect(sourceSizeStr) || parseSize(sourceSizeStr) || spriteSourceSize || spriteSize,
+            sourceSize: parseRect(sourceSizeStr) || parseSize(sourceSizeStr) || spriteSourceSize || null,
             packModeUser: null,
             packModeResolved: null
           };
@@ -992,13 +1107,66 @@
           return r;
         }
 
-        function getSpriteOutputSize(f) {
+        function getFormat3TrimmedSize(f) {
+          const cr = f.sourceColorRect;
+          if (cr?.width != null && cr?.height != null) {
+            return { width: cr.width, height: cr.height };
+          }
           const r = f.frame;
+          if (!r) return null;
+          return { width: r.width, height: r.height };
+        }
+
+        /** Canvas size for trimmed export: Cocos2d swaps w/h when textureRotated. */
+        function getFormat3TrimmedDisplaySize(f) {
+          const trim = getFormat3TrimmedSize(f);
+          if (!trim) return null;
+          if (f.rotated) {
+            return { width: trim.height, height: trim.width };
+          }
+          return { width: trim.width, height: trim.height };
+        }
+
+        function getFormat3SourceSize(f) {
           if (f.sourceSize?.width != null && f.sourceSize?.height != null) {
             return { width: f.sourceSize.width, height: f.sourceSize.height };
           }
-          if (f.plistFormat === 'format3' && f.rotated) {
-            return { width: r.height, height: r.width };
+          return getFormat3TrimmedSize(f);
+        }
+
+        function usesFormat3SourceCanvas(f) {
+          return f.plistFormat === 'format3'
+            && state.format3OutputMode === 'source'
+            && f.sourceSize?.width != null
+            && f.sourceSize?.height != null;
+        }
+
+        function plistHasFormat3Frames(plist) {
+          if (!plist?.frames) return false;
+          return Object.values(plist.frames).some(fr => fr.plistFormat === 'format3');
+        }
+
+        function syncFormat3OutputModeUi() {
+          const show = plistHasFormat3Frames(state.plist);
+          format3OutputModeWrap.classList.toggle('hidden', !show);
+          format3OutputModeWrap.classList.toggle('flex', show);
+          if (show) format3OutputModeSelect.value = state.format3OutputMode;
+        }
+
+        function getSpriteOutputSize(f) {
+          if (f.plistFormat === 'format3') {
+            if (usesFormat3SourceCanvas(f)) {
+              const src = getFormat3SourceSize(f);
+              if (src) return src;
+            }
+            const display = getFormat3TrimmedDisplaySize(f);
+            if (display) return display;
+            const r = f.frame;
+            return r ? { width: r.width, height: r.height } : { width: 0, height: 0 };
+          }
+          const r = f.frame;
+          if (f.sourceSize?.width != null && f.sourceSize?.height != null) {
+            return { width: f.sourceSize.width, height: f.sourceSize.height };
           }
           if (f.rotated && f.plistFormat === 'cocos2d') {
             return { width: r.width, height: r.height };
@@ -1012,6 +1180,7 @@
         }
 
         function drawSpriteToContext(ctx, img, f, destW, destH) {
+          ctx.imageSmoothingEnabled = false;
           const out = destW != null ? { width: destW, height: destH } : getSpriteOutputSize(f);
           const rect = f.frame;
           const offset = f.offset || { x: 0, y: 0 };
@@ -1037,15 +1206,54 @@
             return;
           }
           const src = getAtlasRect(f);
+          const trim = getFormat3TrimmedSize(f) || src;
+          const tw = trim.width;
+          const th = trim.height;
+          if (usesFormat3SourceCanvas(f)) {
+            const orig = f.sourceSize;
+            if (f.rotated) {
+              const xOffset = offset.x + (orig.width - tw) / 2;
+              const yOffset = -offset.y + (orig.height - th) / 2;
+              ctx.save();
+              ctx.translate(xOffset + src.width / 2, yOffset + src.height / 2);
+              ctx.rotate(-Math.PI / 2);
+              ctx.drawImage(img, src.x, src.y, src.width, src.height, -src.width / 2, -src.height / 2, src.width, src.height);
+              ctx.restore();
+            } else {
+              const xOffset = offset.x + (orig.width - tw) / 2;
+              const yOffset = -offset.y + (orig.height - th) / 2;
+              ctx.drawImage(img, src.x, src.y, src.width, src.height, xOffset, yOffset, src.width, src.height);
+            }
+            return;
+          }
           if (f.rotated) {
             ctx.save();
             ctx.translate(out.width / 2, out.height / 2);
             ctx.rotate(-Math.PI / 2);
-            ctx.drawImage(img, src.x, src.y, src.width, src.height, -src.height / 2, -src.width / 2, src.height, src.width);
+            ctx.drawImage(img, src.x, src.y, src.width, src.height, -src.width / 2, -src.height / 2, src.width, src.height);
             ctx.restore();
           } else {
-            ctx.drawImage(img, src.x, src.y, src.width, src.height, 0, 0, out.width, out.height);
+            ctx.drawImage(img, src.x, src.y, src.width, src.height, 0, 0, src.width, src.height);
           }
+        }
+
+        function renderFrameToCanvas(f, canvas) {
+          const out = getSpriteOutputSize(f);
+          canvas.width = out.width;
+          canvas.height = out.height;
+          const ctx = canvas.getContext('2d');
+          ctx.imageSmoothingEnabled = false;
+          ctx.clearRect(0, 0, out.width, out.height);
+          drawSpriteToContext(ctx, state.image, f, out.width, out.height);
+          return out;
+        }
+
+        function applyPreviewCanvasDisplaySize(w, h) {
+          const viewportW = previewViewport?.clientWidth || w;
+          const viewportH = previewViewport?.clientHeight || h;
+          const scale = Math.min(1, viewportW / w, viewportH / h);
+          previewCanvas.style.width = Math.max(1, Math.floor(w * scale)) + 'px';
+          previewCanvas.style.height = Math.max(1, Math.floor(h * scale)) + 'px';
         }
 
 
@@ -1126,13 +1334,8 @@
         function savePreviewFrame() {
           if (!state.activeFrame || !state.image || !state.plist) return;
           const f = state.plist.frames[state.activeFrame];
-          const out = getSpriteOutputSize(f);
           const off = document.createElement('canvas');
-          off.width = out.width;
-          off.height = out.height;
-          const ctx = off.getContext('2d');
-          ctx.clearRect(0, 0, out.width, out.height);
-          drawSpriteToContext(ctx, state.image, f, out.width, out.height);
+          renderFrameToCanvas(f, off);
           const fileName = state.activeFrame.includes('.') ? state.activeFrame : state.activeFrame + '.png';
           off.toBlob((blob) => {
             if (blob) downloadBlobAsFile(fileName, blob);
@@ -1146,14 +1349,10 @@
             return;
           }
           const f = state.plist.frames[state.activeFrame];
-          const out = getSpriteOutputSize(f);
-          previewCanvas.width = out.width;
-          previewCanvas.height = out.height;
-          const ctx = previewCanvas.getContext('2d');
-          ctx.clearRect(0, 0, out.width, out.height);
-          drawSpriteToContext(ctx, state.image, f, out.width, out.height);
+          const out = renderFrameToCanvas(f, previewCanvas);
+          applyPreviewCanvasDisplaySize(out.width, out.height);
           previewWrap.classList.remove('hidden');
-          activeFrameName.textContent = state.activeFrame;
+          activeFrameName.textContent = `${state.activeFrame} · ${out.width}×${out.height}`;
           syncPreviewControls();
         }
 
@@ -1164,6 +1363,11 @@
           const out = getSpriteOutputSize(f);
           const sizeW = out.width;
           const sizeH = out.height;
+          const trim = f.plistFormat === 'format3' ? getFormat3TrimmedSize(f) : null;
+          const srcSz = f.plistFormat === 'format3' ? getFormat3SourceSize(f) : null;
+          const sizeModeLabel = f.plistFormat === 'format3'
+            ? (usesFormat3SourceCanvas(f) ? 'spriteSourceSize' : 'spriteSize')
+            : '';
 
           const rows = [];
           rows.push(`
@@ -1182,7 +1386,10 @@
               <span>Size</span>
             </div>
             <div class="flex items-center gap-2">
-              <span class="text-slate-300">${sizeW} x ${sizeH}</span>
+              <div class="flex flex-col items-end gap-0.5">
+                <span class="text-slate-300">${sizeW} x ${sizeH}</span>
+                ${sizeModeLabel ? `<span class="text-[10px] text-slate-500">${sizeModeLabel}${trim && srcSz && (trim.width !== srcSz.width || trim.height !== srcSz.height) ? ` · trim ${trim.width}×${trim.height}` : ''}</span>` : ''}
+              </div>
               <button id="sizeSwapBtn" class="btn-secondary px-2 py-1 text-[10px]">
                 <i data-lucide="refresh-cw" class="w-3 h-3"></i>
                 <span>Swap</span>
@@ -1275,13 +1482,8 @@
 
         async function renderFramePngBlob(name) {
           const f = state.plist.frames[name];
-          const out = getSpriteOutputSize(f);
           const offCanvas = document.createElement('canvas');
-          const offCtx = offCanvas.getContext('2d');
-          offCanvas.width = out.width;
-          offCanvas.height = out.height;
-          offCtx.clearRect(0, 0, out.width, out.height);
-          drawSpriteToContext(offCtx, state.image, f, out.width, out.height);
+          renderFrameToCanvas(f, offCanvas);
           return new Promise(resolve => offCanvas.toBlob(resolve, 'image/png'));
         }
 
@@ -1294,6 +1496,7 @@
           let count = 0;
           for (const name of names) {
             const blob = await renderFramePngBlob(name);
+            if (!blob) continue;
             const fileName = name.includes('.') ? name : name + '.png';
             zip.file(fileName, blob);
             count++;
@@ -1314,7 +1517,7 @@
           );
           downloadBlobAsFile(base + '_frames.zip', zipBlob);
           exportModal.classList.remove('active');
-          alert(`Downloaded ${base}_frames.zip (${total} PNGs).`);
+          showToast(`Downloaded ${base}_frames.zip (${total} PNGs).`);
           return true;
         }
 
@@ -1327,6 +1530,7 @@
           let count = 0;
           for (const name of names) {
             const blob = await renderFramePngBlob(name);
+            if (!blob) continue;
             const fileName = name.includes('.') ? name : name + '.png';
             const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
             const writable = await fileHandle.createWritable();
@@ -1340,7 +1544,7 @@
           }
           setTimeout(() => {
             exportModal.classList.remove('active');
-            alert(`Exported ${total} images to folder.`);
+            showToast(`Exported ${total} images to folder.`);
           }, 400);
           return true;
         }
@@ -1359,7 +1563,7 @@
             try {
               await exportAllToFolder();
             } catch (err2) {
-              if (err2.name !== 'AbortError') alert('Export failed: ' + err2.message);
+              if (err2.name !== 'AbortError') showToast('Export failed: ' + err2.message, { type: 'error', duration: 6000 });
             }
           }
         }
@@ -1373,9 +1577,10 @@
         function getTrimmedSize(f) {
           const atlas = getAtlasRect(f);
           if (f.plistFormat === 'format3') {
+            const trim = getFormat3TrimmedSize(f);
             return {
-              w: f.sourceSize?.width ?? atlas?.width ?? 0,
-              h: f.sourceSize?.height ?? atlas?.height ?? 0
+              w: trim?.width ?? atlas?.width ?? 0,
+              h: trim?.height ?? atlas?.height ?? 0
             };
           }
           return { w: f.frame.width, h: f.frame.height };
@@ -1542,12 +1747,14 @@
             stopAnimation();
             hideBanner();
             updateToolbarExportButtons();
+            syncFormat3OutputModeUi();
             if (state.image) {
               detectAllPackModes();
               validateTextureSize();
             }
             renderFrameList();
             drawAtlas();
+            drawPreview();
             updateAnimationFrames();
             updateMeta();
           };
@@ -1718,6 +1925,12 @@
 
         previewSaveBtn.onclick = savePreviewFrame;
 
+        format3OutputModeSelect.onchange = (e) => {
+          state.format3OutputMode = e.target.value === 'source' ? 'source' : 'trimmed';
+          drawPreview();
+          if (state.activeFrame) renderFrameInfo();
+        };
+
         exportAllBtn.onclick = exportAll;
         exportGameJsonBtn.onclick = () => {
           if (!hasExportData()) return;
@@ -1736,12 +1949,12 @@
           }
           msg += '\nPixiJS:\nawait Assets.load({ alias: "' + base + '", src: "' + jsonName + '" });\n';
           if (animKeys.length) msg += '// animations.' + animKeys[0] + ' in sheet.animations\n';
-          alert(msg);
+          showToast(msg, { type: 'info', multiline: true });
         };
         savePlistBtn.onclick = () => {
           if (!hasExportData()) return;
           const name = savePlistDownload();
-          alert('Downloaded: ' + name + '\n\nReplace the plist in your project folder (e.g. test/' + name + ').');
+          showToast('Downloaded: ' + name + '. Replace in your project folder (e.g. test/' + name + ').');
         };
         animPlayBtn.onclick = toggleAnimation;
         animFirstBtn.onclick = () => { stopAnimation(); setActiveFrameByIndex(0); };
@@ -1793,6 +2006,11 @@
             stopAnimation();
             setActiveFrameByIndex(state.currentAnimIndex + 1);
           }
+        });
+
+        window.addEventListener('resize', () => {
+          if (!state.activeFrame || !previewCanvas.width || !previewCanvas.height) return;
+          applyPreviewCanvasDisplaySize(previewCanvas.width, previewCanvas.height);
         });
 
         atlasFitBtn.onclick = fitAtlasToView;
